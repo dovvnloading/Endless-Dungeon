@@ -12,11 +12,13 @@ This repository contains the game bible, a custom TypeScript gameplay engine, an
 
 The standing production ambition is AAA care and physically convincing fine-voxel visuals. This remains a developing game with original procedural art, skeletal animation, synthesized audio, and compact encounters. Full authored chapter depth, final character assets, measured hardware performance, and finished photoreal fidelity remain production work.
 
-![The Ashwarden at the cathedral threshold, captured from the actual playable build](docs/media/first-playable.jpg)
+![The Hollow Crown title and checkpoint summary, captured from the production browser build](docs/media/ui-folio-title.png)
 
 See the [game bible](docs/GAME_BIBLE.md), [opening production plan](docs/OPENING_PRODUCTION_PLAN.md), [architecture](docs/ARCHITECTURE.md), and [validation report](docs/VALIDATION.md). The screenshot above is an unmodified runtime capture.
 
-Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg). The v0.3 browser pass adds native captures of [How to play](docs/media/how-to-play-v0_3.png) and [save import](docs/media/save-import-v0_3.jpg).
+Current field-folio interface: [equipment and comparisons](docs/media/ui-folio-equipment.png), [all nine talent choices](docs/media/ui-folio-talents.png), and [Chronicle](docs/media/ui-folio-chronicle.png). See the [UI/UX review record](docs/UI_UX_PASS.md) for the exact implementation, test evidence and fixture context.
+
+The [first playable cathedral capture](docs/media/first-playable.jpg) remains available as earlier runtime evidence. Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg). The v0.3 browser pass adds native captures of [How to play](docs/media/how-to-play-v0_3.png) and [save import](docs/media/save-import-v0_3.jpg).
 
 ## Play in your browser
 
