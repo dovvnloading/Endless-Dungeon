@@ -248,6 +248,8 @@ try {
   assert.equal(await page.locator('#boot').count(), 0);
   assert.equal(await stored(), exported);
   assert.equal((await snapshot()).frames, 0);
+  assert.equal(await page.locator('#interface').evaluate(node => node.inert), true);
+  assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).evaluate(node => node === document.activeElement), true);
   record('a first-frame render exception stops the loop and gives recovery instead of an endless loader');
   await frameFailureContext.close();
 
@@ -268,7 +270,9 @@ try {
   await page.evaluate(() => { window.__releaseForceFault = true; });
   await page.getByText(/The game could not continue drawing the scene/).waitFor();
   assert.equal(await stored(), goodCheckpoint);
+  const reloaded = page.waitForEvent('domcontentloaded');
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await reloaded;
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
   assert.equal(await stored(), goodCheckpoint, 'pagehide after a fatal frame must not overwrite the last good checkpoint');
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();

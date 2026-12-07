@@ -48,6 +48,7 @@ try {
   });
   await page.goto(base, { waitUntil: 'networkidle' });
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await page.locator('#boot').waitFor({ state: 'detached' });
   assert.equal((await snapshot()).phase, 'menu');
   await page.screenshot({ path: new URL('title.png', evidence).pathname, timeout: screenshotTimeout });
   record('production title renders and initializes WebGL2');
@@ -56,7 +57,7 @@ try {
   await page.getByRole('heading', { name: 'How to play', exact: true }).waitFor();
   assert.equal(await page.locator('.ed-guide-controls .ed-control').count(), 10);
   assert.equal(await page.locator('[data-node="menu"]').evaluate(node => node.inert), true);
-  await page.getByRole('button', { name: 'Close panel', exact: true }).focus();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-action') === 'close');
   await page.keyboard.press('Shift+Tab');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'toggle-guide');
   await page.keyboard.press('Tab');
@@ -162,6 +163,16 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('[data-action="quit"]').filter({ visible: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
+  assert.deepEqual(page.viewportSize(), { width: 1280, height: 720 });
+  for (const action of ['start', 'continue', 'saves']) {
+    const control = page.locator(`[data-node="menu"] [data-action="${action}"]`);
+    assert.equal(await control.isVisible(), true, `${action} must remain visible on the smaller title screen`);
+    assert.ok(await control.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+    }), `${action} must fit on the smaller title screen`);
+  }
+  await page.screenshot({ path: new URL('title-continue-1280.png', evidence).pathname, timeout: screenshotTimeout });
   await page.getByRole('button', { name: 'Begin a new descent', exact: true }).click();
   await page.getByRole('button', { name: 'Keep my descent', exact: true }).click();
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();

@@ -16,7 +16,7 @@ The standing production ambition is AAA care and physically convincing fine-voxe
 
 See the [game bible](docs/GAME_BIBLE.md), [opening production plan](docs/OPENING_PRODUCTION_PLAN.md), [architecture](docs/ARCHITECTURE.md), and [validation report](docs/VALIDATION.md). The screenshot above is an unmodified runtime capture.
 
-Additional runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg).
+Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg). The v0.3 browser pass adds native captures of [How to play](docs/media/how-to-play-v0_3.png) and [save import](docs/media/save-import-v0_3.jpg).
 
 ## Play in your browser
 
@@ -26,7 +26,7 @@ Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Cho
 
 The title and pause menus provide **Save files** to download or import a checkpoint. Progress is stored locally in that browser; it is not synchronized to an account. Import previews the chapter, level, and discoveries and requires explicit confirmation before replacing a descent.
 
-GitHub Pages publishes the production build from `main` only after its quality and browser checks pass. The [deployment workflow](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) records deployment status and downloadable test evidence. See the [browser release plan](docs/BROWSER_RELEASE_PLAN.md) for the deployment and recovery contract.
+GitHub Pages publishes the production build from `main` only after its quality and browser checks pass, then tests the live site's assets, movement, combat input, save, reload, and Continue. The [deployment workflow](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) records deployment status and downloadable test evidence. See the [browser release plan](docs/BROWSER_RELEASE_PLAN.md) for the deployment and recovery contract.
 
 ## Play locally
 
@@ -172,7 +172,7 @@ On Linux environments that need browser system libraries, use `npx playwright in
 | `npm run test:pages` | Serve only `dist/` at the Pages project path and exercise startup, assets, controls, and persistence |
 | `npm run test:production` | Extended discovery, relic, options, chapter-rendering and completion review with earned fixtures |
 
-[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. On a `main` push or a manual run on `main`, it packages that same verified `dist/` and deploys it to GitHub Pages. Pull requests and other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting.
+[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. On a `main` push or a manual run on `main`, it packages that same verified `dist/` and deploys it to GitHub Pages. A separate read-only job tests the returned live URL and preserves its evidence; it does not rebuild or republish the game. Pull requests and other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting.
 
 ## Architecture
 
@@ -190,7 +190,7 @@ The game bible was established before production. **AAA ambition and exceptional
 - [QUALITY_BAR.md](docs/QUALITY_BAR.md) defines concrete playability, visual, engineering, performance, and accessibility gates.
 - [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md) defines the path from the compact campaign to a production-quality opening and fully authored seven-chapter game.
 
-The active milestone is a fully authored opening chapter that proves the final art, combat, animation, audio, and performance standard. Versions 0.2 and 0.3 make concrete progress toward it; it does not declare the milestone complete. The current chapters still share encounter infrastructure and procedural sculpture. Desktop mouse and keyboard are supported; controller support, multiplayer, native distribution, fully destructible terrain, a deep crafting/endgame economy, and comprehensive accessibility verification remain future decisions or work.
+The active milestone is a fully authored opening chapter that proves the final art, combat, animation, audio, and performance standard. Versions 0.2 and 0.3 make concrete progress toward it; the milestone remains open. The current chapters still share encounter infrastructure and procedural sculpture. Desktop mouse and keyboard are supported; controller support, multiplayer, native distribution, fully destructible terrain, a deep crafting/endgame economy, and comprehensive accessibility verification remain future decisions or work.
 
 ## Assets and licenses
 

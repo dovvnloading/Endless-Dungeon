@@ -84,7 +84,10 @@ try {
     const response = await fetch(url);
     assert.ok(response.ok, `${url.href} returned ${response.status}.`);
     const expectedType = contentTypes[extname(url.pathname)]?.split(';')[0];
-    if (expectedType) assert.ok((response.headers.get('content-type') ?? '').includes(expectedType), `Incorrect MIME type for ${url.href}.`);
+    const actualType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (extname(url.pathname) === '.js') {
+      assert.ok(['text/javascript', 'application/javascript'].includes(actualType), `Incorrect JavaScript MIME type for ${url.href}.`);
+    } else if (expectedType) assert.equal(actualType, expectedType, `Incorrect MIME type for ${url.href}.`);
     const bytes = await response.arrayBuffer();
     assert.ok(bytes.byteLength > 0, `Empty asset: ${url.href}`);
     bundled.set(url.href, extname(url.pathname));

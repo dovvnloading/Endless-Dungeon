@@ -34,13 +34,15 @@ function loadSettings(): Settings {
 
 function showFailure(message: string): void {
   document.getElementById('boot')?.remove();
+  document.getElementById('interface')?.setAttribute('inert', '');
+  document.getElementById('game')?.setAttribute('inert', '');
   const root = document.createElement('div');
   root.className = 'fatal-message';
   root.setAttribute('role', 'alert');
   const title = document.createElement('h1'); title.textContent = 'The fire needs a little help.';
   const copy = document.createElement('p'); copy.textContent = message;
   const button = document.createElement('button'); button.textContent = 'Try again'; button.onclick = () => location.reload();
-  root.append(title, copy, button); document.body.append(root);
+  root.append(title, copy, button); document.body.append(root); button.focus();
 }
 
 async function boot(): Promise<void> {

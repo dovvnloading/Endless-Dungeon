@@ -20,6 +20,8 @@ The existing quality workflow installs the committed dependencies and builds onc
 
 Only a push or manual workflow dispatch on `main` can upload the Pages artifact and enter the deployment job. The deploy job depends on validation, uses the `github-pages` environment, and receives only `pages: write` and `id-token: write`. PR validation has read-only repository permissions. The published artifact is the same `dist/` that was checked, including bundled fonts and third-party notices. The Vite relative base remains `./`.
 
+After deployment, a separate job with read-only repository permissions uses the actual Pages output URL for a live asset, input, save, reload, and Continue check. It preserves separate evidence and performs no rebuild or publication. The complete main workflow succeeds only after this live check succeeds.
+
 GitHub Pages source must be **GitHub Actions**. This repository's source was enabled through its Settings page for this pass. No personal access token, custom domain, or external runtime CDN is introduced. The intended project URL is https://dovvnloading.github.io/Endless-Dungeon/ .
 
 Official configuration references:
