@@ -43,3 +43,7 @@ Review gates before calling the collection production-approved:
 4. Run canonical type/simulation/build/browser gates. Check geometry/material disposal after chapter travel and context recovery, and representative dense-drop performance. Record actual captures and hardware before claiming a measured quality or performance result.
 
 See the repository quality bar for permanent acceptance requirements. Equipped model swaps and bespoke item-specific attacks are out of scope; balance, art direction and performance are not considered approved until the listed evidence exists.
+
+## Automated evidence path
+
+The canonical test suite covers the twelve unique geometries, bounded mesh resolution and material data, cache disposal, seeded chapter pools, supported stats and v2 save validation. The browser smoke suite constructs a test-only, validated checkpoint with the twelve items in inventory and on walkable ground. It captures the real world and each slot filter at 1440×900, and the inventory at 1280×720, as starter-loot-* artifacts. It asserts twelve distinct loaded image sources and ground labels, viewport containment and absence of runtime/shader errors. This fixture proves the assets are connected to the actual presentation; it is not an earned campaign, a subjective art signoff or a GPU performance benchmark.

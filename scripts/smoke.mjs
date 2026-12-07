@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const base = 'http://127.0.0.1:4173';
@@ -185,6 +185,43 @@ try {
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   record('checkpoint survives a full page reload');
+
+  // A generated checkpoint exercises the twelve production meshes and their inventory
+  // portraits through the normal load path. This is a fixture, not an earned playthrough.
+  const equipmentFixture = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'scripts/starter-review-fixture.ts'], { encoding: 'utf8' }));
+  await page.evaluate(serialized => {
+    localStorage.setItem('endless-dungeon:checkpoint:v1', serialized);
+    localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'balanced', volume: 0, reducedMotion: true }));
+  }, equipmentFixture.save);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await page.waitForFunction(() => document.querySelectorAll('.loot-label').length === 12, null, { timeout: 45_000 });
+  assert.deepEqual((await page.locator('.loot-label').allTextContents()).sort(), equipmentFixture.names.slice().sort());
+  await page.screenshot({ path: new URL('starter-loot-world.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.keyboard.press('KeyI');
+  const artwork = page.locator('.ed-item-card .ed-item-art');
+  await artwork.first().waitFor({ state: 'visible', timeout: 45_000 });
+  assert.equal(await artwork.count(), 12);
+  await page.waitForFunction(() => [...document.querySelectorAll('.ed-item-card .ed-item-art')].every(image => image.complete && image.naturalWidth === 160), null, { timeout: 45_000 });
+  const sources = await artwork.evaluateAll(images => images.map(image => image.getAttribute('src')));
+  assert.equal(new Set(sources).size, 12, 'every portrait is a unique rasterization');
+  for (const slot of ['weapon', 'armor', 'relic']) {
+    await page.locator('[data-action="filter"][data-id="' + slot + '"]').click();
+    assert.equal(await artwork.count(), 4);
+    await page.locator('.ed-inventory-grid').evaluate(node => { node.scrollTop = 0; });
+    await page.screenshot({ path: new URL('starter-loot-' + slot + '.png', evidence).pathname, timeout: screenshotTimeout });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('[data-action="filter"][data-id="all"]').click();
+  assert.equal(await artwork.count(), 12);
+  assert.ok(await page.locator('.ed-inventory-grid').evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'inventory retains its horizontal bounds');
+  await page.screenshot({ path: new URL('starter-loot-1280.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  record('all twelve authored ground items and distinct mesh-derived inventory portraits load from a validated fixture at both desktop sizes');
 
   assert.deepEqual(errors, [], `Runtime errors: ${errors.join('\n')}`);
   record('no page exceptions or WebGL shader errors');
