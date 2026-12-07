@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const base = 'http://127.0.0.1:4177';
+const alternateOrigin = 'http://localhost:4177';
+const saveKey = 'endless-dungeon:checkpoint:v1';
+const evidence = new URL('../artifacts/', import.meta.url);
+await mkdir(evidence, { recursive: true });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4177', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let serverOutput = '';
+server.stdout.on('data', data => serverOutput += data);
+server.stderr.on('data', data => serverOutput += data);
+const checks = [];
+const errors = [];
+const warnings = [];
+const expectedFaults = [];
+let browser;
+let page;
+const record = name => { checks.push(name); console.log(`PASS ${name}`); };
+const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
+const stored = () => page.evaluate(key => localStorage.getItem(key), saveKey);
+const saveFiles = async () => page.locator('[data-action="saves"]').filter({ visible: true }).click();
+const file = (name, content) => ({ name, mimeType: 'application/json', buffer: Buffer.from(content) });
+
+async function makeContext(extra) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, acceptDownloads: true });
+  await context.addInitScript(() => {
+    localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'low', volume: 0, reducedMotion: true }));
+  });
+  if (extra) await context.addInitScript(extra);
+  return context;
+}
+
+async function open(context, url = base, expectedError) {
+  page = await context.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'warning') warnings.push(message.text());
+    if (message.type() !== 'error') return;
+    if (expectedError?.test(message.text())) expectedFaults.push(message.text());
+    else errors.push(message.text());
+  });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  if (!expectedError) await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+}
+
+async function upload(content, name = 'checkpoint.json') {
+  await page.locator('#ed-save-file').setInputFiles(file(name, content));
+}
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Preview server exited: ${serverOutput}`);
+    try { if ((await fetch(base)).ok) { ready = true; break; } } catch { /* Preview is still booting. */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(ready, `Production preview did not start: ${serverOutput}`);
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'],
+  });
+
+  const sourceContext = await makeContext();
+  await open(sourceContext);
+  await saveFiles();
+  assert.equal(await page.getByRole('button', { name: 'Download save', exact: true }).isEnabled(), false);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Begin the descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await page.keyboard.press('Escape');
+  await saveFiles();
+  assert.equal((await snapshot()).phase, 'paused');
+  const before = await stored();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download save', exact: true }).click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^hollow-crown-level-1-\d{4}-\d{2}-\d{2}\.json$/);
+  const downloadedPath = new URL('checkpoint-export.json', evidence).pathname;
+  await download.saveAs(downloadedPath);
+  const exported = await readFile(downloadedPath, 'utf8');
+  const payload = JSON.parse(exported);
+  assert.equal(payload.version, 2);
+  assert.deepEqual(payload.player.inventory, JSON.parse(before).player.inventory);
+  assert.equal(await stored(), before, 'downloading must not replace the browser checkpoint');
+  record('a real new descent downloads a validated checkpoint without changing the save');
+
+  const invalidPosition = JSON.stringify({ ...payload, checkpoint: { x: 90, z: 90 } });
+  for (const [name, invalid] of [['broken.json', '{'], ['bad-position.json', invalidPosition], ['oversized.json', 'x'.repeat(720_001)]]) {
+    await upload(invalid, name);
+    await page.locator('.ed-save-error').waitFor();
+    assert.equal(await page.locator('[data-action="confirm-import"]').count(), 0);
+    assert.equal(await stored(), before);
+    assert.equal((await snapshot()).phase, 'paused');
+  }
+  record('malformed, unreachable, and oversized imports preserve the active and stored descent');
+
+  const legacy = await readFile(new URL('../tests/fixtures/save-v1-progress.json', import.meta.url), 'utf8');
+  await upload(legacy, 'earlier-journey.json');
+  await page.locator('.ed-save-preview').waitFor();
+  assert.equal(await stored(), before, 'a validated preview must not replace a checkpoint');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-action')), 'cancel-import');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await page.locator('.ed-save-preview').count(), 0);
+  assert.equal(await stored(), before);
+  await upload(legacy);
+  await page.locator('.ed-save-preview').waitFor();
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await page.keyboard.press('Escape');
+  await saveFiles();
+  assert.equal(await page.locator('.ed-save-preview').count(), 0);
+  const afterCancel = JSON.parse(await stored());
+  const originalSave = JSON.parse(before);
+  for (const key of ['seed', 'chapter', 'player', 'checkpoint', 'discovery']) {
+    assert.deepEqual(afterCancel[key], originalSave[key], `Escape must preserve ${key}; ordinary resumed time may advance`);
+  }
+  record('legacy preview, Cancel, and Escape require deliberate replacement and clear pending files');
+  await sourceContext.close();
+
+  const destinationContext = await makeContext();
+  await open(destinationContext, alternateOrigin);
+  assert.equal(await stored(), null, 'another origin must begin without the original checkpoint');
+  await saveFiles();
+  await upload(exported, 'my-descent.json');
+  await page.locator('.ed-save-preview').waitFor();
+  assert.equal(await stored(), null);
+  await page.screenshot({ path: new URL('release-save-preview.jpg', evidence).pathname, type: 'jpeg', quality: 86, timeout: 90_000 });
+  await page.getByRole('button', { name: 'Import & continue', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  const imported = JSON.parse(await stored());
+  assert.deepEqual(imported.player.inventory, payload.player.inventory);
+  assert.deepEqual(imported.discovery, payload.discovery);
+  assert.deepEqual(imported.checkpoint, payload.checkpoint);
+  assert.equal(imported.chapter, payload.chapter);
+  assert.equal(await page.locator('[role="dialog"]').filter({ visible: true }).count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'world-canvas');
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  const continued = await snapshot();
+  assert.equal(continued.chapter, payload.chapter);
+  assert.ok(Math.hypot(continued.player.x - payload.checkpoint.x, continued.player.z - payload.checkpoint.z) < 0.01);
+  record('a downloaded checkpoint imports into another origin and survives reload and Continue');
+
+  await page.keyboard.press('Escape');
+  await saveFiles();
+  await upload(legacy);
+  await page.locator('.ed-save-preview').waitFor();
+  await page.getByRole('button', { name: 'Replace & continue', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  const migrated = JSON.parse(await stored());
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.player.level, JSON.parse(legacy).player.level);
+  assert.deepEqual(migrated.player.inventory, JSON.parse(legacy).player.inventory);
+  record('explicit replacement imports and migrates a real version 1 progression fixture');
+
+  await page.keyboard.press('Escape');
+  await page.locator('[data-action="settings"]').filter({ visible: true }).click();
+  const frozen = (await snapshot()).time;
+  await page.evaluate(() => {
+    const canvas = document.querySelector('#world-canvas');
+    const loss = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+    if (!loss) throw new Error('WEBGL_lose_context is required for the recovery test.');
+    window.__releaseContextLoss = loss;
+    loss.loseContext();
+  });
+  await page.getByText('Graphics paused while the browser restores the scene.', { exact: true }).waitFor();
+  assert.equal((await snapshot()).phase, 'paused');
+  await page.evaluate(() => window.__releaseContextLoss.restoreContext());
+  await page.getByText('Graphics restored. Resume when you are ready.', { exact: true }).waitFor({ timeout: 45_000 });
+  assert.equal((await snapshot()).phase, 'paused');
+  assert.equal((await snapshot()).time, frozen);
+  assert.equal(await page.getByRole('heading', { name: 'Attunement', exact: true }).isVisible(), true);
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  record('native graphics loss preserves an open settings panel and stays paused after restoration');
+
+  await page.evaluate(() => window.__releaseContextLoss.loseContext());
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'paused');
+  await page.keyboard.press('Escape');
+  assert.equal((await snapshot()).phase, 'paused', 'resume must be denied while graphics are unavailable');
+  await page.evaluate(() => window.__releaseContextLoss.restoreContext());
+  await page.locator('[data-action="resume"]').filter({ visible: true }).waitFor({ timeout: 45_000 });
+  assert.equal((await snapshot()).phase, 'paused');
+  await page.locator('[data-action="resume"]').filter({ visible: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  record('trying to resume during graphics loss cannot restart combat automatically on recovery');
+  await destinationContext.close();
+
+  const unavailableContext = await makeContext(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'endless-dungeon:checkpoint:v1') throw new DOMException('Test quota exhausted', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
+  await open(unavailableContext);
+  await saveFiles();
+  await upload(exported);
+  await page.locator('.ed-save-preview').waitFor();
+  await page.getByRole('button', { name: 'Import & continue', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  assert.equal(await stored(), null);
+  await page.getByText('Checkpoint imported for this session. Browser storage is unavailable; keep your save file and download again before leaving.', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await saveFiles();
+  const emergencyDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download save', exact: true }).click();
+  const emergency = await emergencyDownload;
+  await emergency.saveAs(new URL('checkpoint-storage-unavailable.json', evidence).pathname);
+  assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 2);
+  record('unavailable browser storage still permits play and portable save recovery with an explicit warning');
+  await unavailableContext.close();
+
+  const unsupportedContext = await makeContext();
+  await unsupportedContext.addInitScript(({ key, value }) => {
+    localStorage.setItem(key, value);
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      return kind === 'webgl2' ? null : original.call(this, kind, ...args);
+    };
+  }, { key: saveKey, value: exported });
+  await open(unsupportedContext, base, /WebGLRenderer|Game initialization failed|Error creating WebGL context/);
+  await page.getByRole('heading', { name: 'The fire needs a little help.', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).isVisible(), true);
+  assert.equal(await page.locator('#boot').count(), 0);
+  assert.equal(await stored(), exported);
+  record('unsupported WebGL shows a usable recovery screen and preserves the checkpoint');
+  await unsupportedContext.close();
+
+  const frameFailureContext = await makeContext();
+  await frameFailureContext.addInitScript(({ key, value }) => {
+    localStorage.setItem(key, value);
+    const original = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...args) {
+      if (window.__ENDLESS_DUNGEON__) throw new Error('Deliberate release-test render fault');
+      return original.apply(this, args);
+    };
+  }, { key: saveKey, value: exported });
+  await open(frameFailureContext, base, /Game frame failed:.*Deliberate release-test render fault/s);
+  await page.getByText(/The game could not continue drawing the scene/).waitFor();
+  assert.equal(await page.locator('#boot').count(), 0);
+  assert.equal(await stored(), exported);
+  assert.equal((await snapshot()).frames, 0);
+  record('a first-frame render exception stops the loop and gives recovery instead of an endless loader');
+  await frameFailureContext.close();
+
+  const midRunFailureContext = await makeContext();
+  await midRunFailureContext.addInitScript(({ key, value }) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    const original = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...args) {
+      if (window.__releaseForceFault) throw new Error('Deliberate release-test mid-run render fault');
+      return original.apply(this, args);
+    };
+  }, { key: saveKey, value: exported });
+  await open(midRunFailureContext, base, /Game frame failed:.*Deliberate release-test mid-run render fault/s);
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(time => window.__ENDLESS_DUNGEON__.snapshot().time > time + 0.15, payload.time);
+  const goodCheckpoint = await stored();
+  await page.evaluate(() => { window.__releaseForceFault = true; });
+  await page.getByText(/The game could not continue drawing the scene/).waitFor();
+  assert.equal(await stored(), goodCheckpoint);
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  assert.equal(await stored(), goodCheckpoint, 'pagehide after a fatal frame must not overwrite the last good checkpoint');
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  record('fatal-frame reload preserves the last good save and can Continue the descent');
+  await midRunFailureContext.close();
+
+  assert.deepEqual(errors, [], `Unexpected runtime errors: ${errors.join('\n')}`);
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
+} catch (error) {
+  if (page && !page.isClosed()) await page.screenshot({ path: new URL('release-failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, failure: String(error), serverOutput }, null, 2));
+  throw error;
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+}

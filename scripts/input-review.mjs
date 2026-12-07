@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const base = 'http://127.0.0.1:4176';
+const evidence = new URL('../artifacts/', import.meta.url);
+await mkdir(evidence, { recursive: true });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4176', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let serverOutput = '';
+server.stdout.on('data', data => serverOutput += data);
+server.stderr.on('data', data => serverOutput += data);
+const checks = [];
+const errors = [];
+let browser;
+let page;
+const record = name => { checks.push(name); console.log(`PASS ${name}`); };
+const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+const waitState = (predicate, value) => page.waitForFunction(predicate, value, { timeout: 45_000 });
+const advance = async seconds => {
+  const time = (await snapshot()).time;
+  await waitState(end => window.__ENDLESS_DUNGEON__.snapshot().time >= end, time + seconds);
+};
+const project = point => page.evaluate(p => window.__ENDLESS_DUNGEON__.project(p.x, p.z), point);
+const position = state => ({ x: state.player.x, z: state.player.z });
+const assertStopped = async expected => {
+  await advance(0.4);
+  assert.deepEqual(position(await snapshot()), expected, 'the player moved after the click route was cancelled');
+};
+const startRoute = async () => {
+  const start = position(await snapshot());
+  // Stay inside the quiet Last Hearth. No fixture edits or gameplay mutation API.
+  const point = await project({ x: start.x < 1 ? 5 : -2, z: 43 });
+  await page.mouse.click(point.x, point.y);
+  await waitState(p => {
+    const player = window.__ENDLESS_DUNGEON__.snapshot().player;
+    return Math.hypot(player.x - p.x, player.z - p.z) > 0.3;
+  }, start);
+};
+const aimNearby = async () => {
+  const player = (await snapshot()).player;
+  const point = await project({ x: player.x, z: player.z - 2 });
+  await page.mouse.move(point.x, point.y);
+};
+const waitReleased = async () => {
+  await advance(1.3);
+  const state = await snapshot();
+  assert.equal(state.player.cooldowns.attack, 0, 'released Cleave kept repeating');
+  assert.equal(state.player.cooldowns.lance, 0, 'released Ember Lance kept repeating');
+  await advance(0.6);
+  assert.equal((await snapshot()).player.cooldowns.attack, 0);
+  assert.equal((await snapshot()).player.cooldowns.lance, 0);
+};
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Preview server exited: ${serverOutput}`);
+    try { if ((await fetch(base)).ok) { ready = true; break; } } catch { /* Starting the preview. */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(ready, `Production preview did not start: ${serverOutput}`);
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'],
+  });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await context.addInitScript(() => localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'low', volume: 0, reducedMotion: true })));
+  page = await context.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await page.getByRole('button', { name: 'Begin the descent', exact: true }).click();
+  await waitState(() => {
+    const state = window.__ENDLESS_DUNGEON__.snapshot();
+    return state.phase === 'playing' && state.time > 0.1;
+  });
+
+  await startRoute();
+  await aimNearby();
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.attack > 0);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await assertStopped(position(await snapshot()));
+  record('force attack stops a previous ground-click route');
+
+  await startRoute();
+  await aimNearby();
+  await page.mouse.down({ button: 'right' });
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.lance > 0);
+  await page.mouse.up({ button: 'right' });
+  await assertStopped(position(await snapshot()));
+  record('Ember Lance stops a previous ground-click route');
+
+  await startRoute();
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'paused');
+  const paused = position(await snapshot());
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await assertStopped(paused);
+  record('pause and resume leave the player stationary until new movement input');
+
+  await waitReleased();
+  await aimNearby();
+  await page.keyboard.down('Shift');
+  await page.mouse.down({ button: 'left' });
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.attack > 0);
+  await page.mouse.down({ button: 'right' });
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.lance > 0);
+  await page.mouse.up({ button: 'left' });
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.up('Shift');
+  await waitReleased();
+  record('chorded mouse buttons release both actions without a stuck attack');
+
+  await aimNearby();
+  await page.mouse.down({ button: 'right' });
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.lance > 0);
+  await page.mouse.move(-40, 400);
+  await page.mouse.up({ button: 'right' });
+  await waitReleased();
+  record('pointer capture handles a release outside the canvas and viewport');
+
+  // Exercise an actual browser capture revocation; game state remains read-only.
+  await aimNearby();
+  await page.mouse.down({ button: 'right' });
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.lance > 0);
+  await page.evaluate(() => {
+    const canvas = document.getElementById('world-canvas');
+    canvas.addEventListener('pointermove', event => canvas.releasePointerCapture(event.pointerId), { once: true });
+  });
+  await page.mouse.move(641, 399);
+  await page.mouse.move(642, 399);
+  await waitReleased();
+  await page.mouse.up({ button: 'right' });
+  record('revoked pointer capture clears held actions before another release arrives');
+
+  assert.deepEqual(errors, [], `Runtime errors: ${errors.join('\n')}`);
+  await writeFile(new URL('input-review-report.json', evidence), JSON.stringify({ passed: true, checks, errors, browser: browser.version(), renderer: 'software SwiftShader; input regression evidence, not a hardware benchmark', finalSnapshot: await snapshot() }, null, 2));
+} catch (error) {
+  if (page) await page.screenshot({ path: new URL('input-review-failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
+  await writeFile(new URL('input-review-report.json', evidence), JSON.stringify({ passed: false, checks, errors, failure: String(error), serverOutput }, null, 2));
+  throw error;
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+}

@@ -52,6 +52,20 @@ try {
   await page.screenshot({ path: new URL('title.png', evidence).pathname, timeout: screenshotTimeout });
   record('production title renders and initializes WebGL2');
 
+  await page.getByRole('button', { name: 'How to play', exact: true }).click();
+  await page.getByRole('heading', { name: 'How to play', exact: true }).waitFor();
+  assert.equal(await page.locator('.ed-guide-controls .ed-control').count(), 10);
+  assert.equal(await page.locator('[data-node="menu"]').evaluate(node => node.inert), true);
+  await page.getByRole('button', { name: 'Close panel', exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'toggle-guide');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'close');
+  await page.keyboard.press('Escape');
+  assert.equal((await snapshot()).phase, 'menu');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'guide');
+  record('How to play is available before starting, traps focus, and returns to the title');
+
   await page.getByRole('button', { name: 'Begin the descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().time > 0.15);
@@ -60,6 +74,40 @@ try {
   assert.ok(await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:v1')));
   await page.screenshot({ path: new URL('gameplay.png', evidence).pathname, timeout: screenshotTimeout });
   record('new descent spawns a real encounter and writes a checkpoint');
+
+  await page.getByRole('button', { name: 'Dismiss field guide', exact: true }).click();
+  assert.equal(await page.locator('[data-node="controls-hint"]').isVisible(), false);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'How to play', exact: true }).filter({ visible: true }).click();
+  const guidePause = await snapshot();
+  await page.keyboard.press('KeyQ');
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(250);
+  await page.keyboard.up('KeyD');
+  assert.equal((await snapshot()).time, guidePause.time);
+  assert.equal((await snapshot()).player.mana, guidePause.player.mana);
+  assert.equal((await snapshot()).player.x, guidePause.player.x);
+  await page.getByRole('button', { name: 'Show field notes', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Hide field notes', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.screenshot({ path: new URL('how-to-play-1440.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('.ed-dialog-content').evaluate(node => { node.scrollTop = 0; });
+  await page.screenshot({ path: new URL('how-to-play-1280.png', evidence).pathname, timeout: screenshotTimeout });
+  assert.ok(await page.locator('.ed-dialog-content').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  assert.ok(await page.locator('[data-node="dialog"]').evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+  }));
+  await page.getByRole('button', { name: 'Hide field notes', exact: true }).scrollIntoViewIfNeeded();
+  const guideScroll = await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop);
+  await page.getByRole('button', { name: 'Hide field notes', exact: true }).click();
+  assert.equal(await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop), guideScroll);
+  await page.getByRole('button', { name: 'Show field notes', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await page.locator('[data-node="controls-hint"]').waitFor({ state: 'visible' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  record('pause guide isolates gameplay, restores dismissed field notes, and fits smaller desktops');
 
   await page.keyboard.down('KeyD');
   await waitState(start => { const state = window.__ENDLESS_DUNGEON__.snapshot(); return Math.hypot(state.player.x - start.x, state.player.z - start.z) > 0.6; }, first.player);

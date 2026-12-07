@@ -11,7 +11,9 @@ export type RelicPowerId = 'nova-echo' | 'lance-chain' | 'ember-trail';
 export interface InputFrame {
   moveX: number; moveZ: number; aimX: number; aimZ: number;
   attack: boolean; lance: boolean; nova: boolean; dodge: boolean;
-  potion: boolean; interact: boolean; moveTarget?: Vec2;
+  potion: boolean; interact: boolean;
+  /** Current click-to-move intent. Keep supplying it while active; omission cancels the route. */
+  moveTarget?: Vec2;
 }
 export const EMPTY_INPUT: Readonly<InputFrame> = Object.freeze({
   moveX: 0, moveZ: 0, aimX: 0, aimZ: -1, attack: false, lance: false,

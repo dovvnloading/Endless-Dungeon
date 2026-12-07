@@ -2,6 +2,7 @@ import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, RELIC_POWERS
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
 import { salvageValue } from '../game/progression';
 import type { GameEvent, GameState, Item } from '../game/types';
+import type { CheckpointInspection, CheckpointResult, PreparedCheckpoint } from '../platform/checkpoint-files';
 import { crest, icon, type IconName } from './icons';
 import './styles.css';
 
@@ -27,11 +28,14 @@ export interface UIActions {
   toggleItemLock(id: string): void;
   spendTalent(id: string): void;
   refillFlasks(): void;
+  exportSave(): CheckpointResult;
+  inspectSave(file: File): Promise<CheckpointInspection>;
+  importSave(serialized: string): CheckpointResult;
   settings(value: Settings): void;
   onPanelChanged?(panel: string | null): void;
 }
 
-type Panel = 'inventory' | 'talents' | 'journal' | 'settings' | 'pause' | 'new-game';
+type Panel = 'inventory' | 'talents' | 'journal' | 'settings' | 'guide' | 'saves' | 'pause' | 'new-game';
 type ToastTone = 'info' | 'success' | 'warning';
 type InventorySort = 'newest' | 'rarity' | 'level' | 'name';
 
@@ -96,6 +100,11 @@ export class GameUI {
   private openedEquipment = false;
   private openedTalents = false;
   private hintSignature = '';
+  private pendingImport: PreparedCheckpoint | null = null;
+  private importFilename = '';
+  private importLoading = false;
+  private importRequest = 0;
+  private saveFeedback: CheckpointResult | null = null;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly nodes = new Map<string, HTMLElement>();
   private readonly skillNodes = new Map<string, { slot: HTMLElement; overlay: HTMLElement; seconds: HTMLElement }>();
@@ -171,7 +180,6 @@ export class GameUI {
       this.lastRegionId = '';
       this.pendingSalvage = null;
       if (state.chapter === 0 && state.stats.elapsed < 1) {
-        this.hintsDismissed = false;
         this.openedEquipment = false;
         this.openedTalents = false;
       }
@@ -284,6 +292,7 @@ export class GameUI {
 
   closePanel(resume = true): void {
     if (!this.panel) return;
+    this.clearSaveImport();
     this.panel = null;
     this.panelSignature = '';
     this.pendingSalvage = null;
@@ -349,6 +358,7 @@ export class GameUI {
   }
 
   destroy(): void {
+    this.clearSaveImport();
     this.root.removeEventListener('click', this.onClickBound);
     this.root.removeEventListener('input', this.onInputBound);
     this.root.removeEventListener('change', this.onInputBound);
@@ -439,6 +449,7 @@ export class GameUI {
   }
 
   private openPanel(panel: Panel): void {
+    if (panel !== this.panel) this.clearSaveImport();
     if (!this.panel) {
       this.previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.resumeOnClose = this.state?.phase === 'playing';
@@ -460,6 +471,7 @@ export class GameUI {
     if (!this.panel) return;
     const dialog = this.node('dialog');
     const active = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.focusKey : undefined;
+    const contentScroll = dialog.querySelector<HTMLElement>('.ed-dialog-content')?.scrollTop ?? 0;
     const scroll = dialog.querySelector<HTMLElement>('.ed-inventory-grid')?.scrollTop ?? 0;
     const previousDetail = dialog.querySelector<HTMLElement>('.ed-item-detail-scroll');
     const detailScroll = previousDetail?.scrollTop ?? 0;
@@ -469,12 +481,15 @@ export class GameUI {
       talents: ['The living ember', 'PATHS OF ASCENDANCY'],
       journal: ['The descent', 'A CHRONICLE IN SEVEN CHAPTERS'],
       settings: ['Attunement', 'SETTINGS & CONTROLS'],
+      guide: ['How to play', 'THE ASHWARDEN’S FIELD GUIDE'],
+      saves: ['Carry your descent', 'SAVE FILES'],
       pause: ['A moment in the dark', 'THE DESCENT IS PAUSED'],
       'new-game': ['Begin again?', 'A NEW DESCENT'],
     };
     const [title, eyebrow] = titles[this.panel];
     dialog.className = `ed-dialog ed-dialog-${this.panel}`;
     dialog.innerHTML = `<div class="ed-dialog-header"><div><div class="ed-eyebrow">${eyebrow}</div><h2 id="ed-dialog-title">${title}</h2></div><button class="ed-icon-button ed-close" data-action="close" aria-label="Close panel" data-focus-key="close">${icon('close')}<kbd>ESC</kbd></button></div><div class="ed-dialog-content">${this.panelContent()}</div>`;
+    if (!focus) dialog.querySelector<HTMLElement>('.ed-dialog-content')!.scrollTop = contentScroll;
     const grid = dialog.querySelector<HTMLElement>('.ed-inventory-grid');
     if (grid) grid.scrollTop = scroll;
     const detail = dialog.querySelector<HTMLElement>('.ed-item-detail-scroll');
@@ -496,7 +511,9 @@ export class GameUI {
       case 'talents': return this.talents();
       case 'journal': return this.journal();
       case 'settings': return this.settingsPanel();
-      case 'pause': return `<div class="ed-pause-mark">${crest}</div><p class="ed-panel-intro">Even a dying fire remembers the warmth.</p><div class="ed-pause-actions"><button class="ed-button ed-primary" data-action="resume">Return to the descent ${icon('arrow')}</button><button class="ed-button" data-action="journal">Chronicle ${icon('book')}</button><button class="ed-button" data-action="settings">Settings & controls ${icon('settings')}</button><button class="ed-text-button" data-action="quit">Save & return to title</button></div><p class="ed-footnote">Progress is saved at checkpoints. Returning restores the current chapter.</p>`;
+      case 'guide': return this.guide();
+      case 'saves': return this.savesPanel();
+      case 'pause': return `<div class="ed-pause-mark">${crest}</div><p class="ed-panel-intro">Even a dying fire remembers the warmth.</p><div class="ed-pause-actions"><button class="ed-button ed-primary" data-action="resume">Return to the descent ${icon('arrow')}</button><button class="ed-button" data-action="guide">How to play ${icon('compass')}</button><button class="ed-button" data-action="journal">Chronicle ${icon('book')}</button><button class="ed-button" data-action="settings">Settings & controls ${icon('settings')}</button><button class="ed-button" data-action="saves">Save files ${icon('ash')}</button><button class="ed-text-button" data-action="quit">Save & return to title</button></div><p class="ed-footnote">Your equipment and progress are kept. Continue restores the last bound ward, or the chapter arrival.</p>`;
       case 'new-game': return `<div class="ed-pause-mark">${crest}</div><p class="ed-panel-intro">Your existing checkpoint will be replaced.<br>A new Ashwarden will enter the cathedral.</p><div class="ed-confirm-actions"><button class="ed-button" data-action="close">Keep my descent</button><button class="ed-button ed-primary" data-action="confirm-start">Begin anew ${icon('arrow')}</button></div>`;
       default: return '';
     }
@@ -604,8 +621,12 @@ export class GameUI {
       ${this.rangeSetting('hudScale', 'ed-hud-scale', 'HUD size', 'Scale the combat instruments, map, and objectives', 85, 120, value.hudScale)}
       ${this.rangeSetting('cameraZoom', 'ed-camera-zoom', 'Camera zoom', 'Higher values bring the world closer', 85, 125, value.cameraZoom)}
       ${this.rangeSetting('cameraShake', 'ed-camera-shake', 'Camera shake', 'Impact movement; reduced motion always disables it', 0, 100, value.cameraShake)}
-      <label class="ed-setting-row ed-toggle-row" for="ed-reduced-motion"><span><strong>Reduced motion</strong><small>Disable shake and reduce idle movement, grain, and UI animation</small></span><input id="ed-reduced-motion" type="checkbox" data-setting="reducedMotion" ${value.reducedMotion ? 'checked' : ''}/><span class="ed-toggle" aria-hidden="true"></span></label><p class="ed-footnote">Settings apply immediately. Audio begins after your first interaction.</p><div class="ed-settings-note">${icon('keyboard')}<p>Designed for a desktop keyboard and mouse.<br><span>Click the world to move, or use WASD.</span></p></div></section><section class="ed-controls-list"><h3>The Ashwarden’s field guide</h3>${[
-      ['W A S D', 'Move', 'Move relative to the camera'],
+      <label class="ed-setting-row ed-toggle-row" for="ed-reduced-motion"><span><strong>Reduced motion</strong><small>Disable shake and reduce idle movement, grain, and UI animation</small></span><input id="ed-reduced-motion" type="checkbox" data-setting="reducedMotion" ${value.reducedMotion ? 'checked' : ''}/><span class="ed-toggle" aria-hidden="true"></span></label><p class="ed-footnote">Settings apply immediately. Audio begins after your first interaction.</p><div class="ed-settings-note">${icon('keyboard')}<p>Designed for a desktop keyboard and mouse.<br><span>Click the world to move, or use WASD.</span></p></div></section><section class="ed-controls-list"><h3>The Ashwarden’s field guide</h3>${this.controls()}<button class="ed-text-button ed-guide-link" data-action="guide">Your first descent ${icon('arrow')}</button></section></div>`;
+  }
+
+  private controls(): string {
+    return [
+      ['WASD / ↑↓←→', 'Move', 'Move relative to the camera'],
       ['LMB', 'Cleave / move', 'Attack a target or move to a location'],
       ['SHIFT + LMB', 'Stand and strike', 'Attack toward the cursor without moving'],
       ['RMB', 'Ember Lance', 'Aim with the cursor and release fire'],
@@ -615,7 +636,57 @@ export class GameUI {
       ['E', 'Interact', 'Bind wards, recover memories, open caches, or enter the gate'],
       ['I / T / J', 'Equipment / talents / chronicle', 'Opening a panel pauses the descent'],
       ['ESC', 'Pause / close', 'Return to the game at your own pace'],
-    ].map(([key, title, description]) => `<div class="ed-control"><kbd>${key}</kbd><span><strong>${title}</strong><small>${description}</small></span></div>`).join('')}</section></div>`;
+    ].map(([key, title, description]) => `<div class="ed-control"><kbd>${key}</kbd><span><strong>${title}</strong><small>${description}</small></span></div>`).join('');
+  }
+
+  private guide(): string {
+    return `<div class="ed-guide-intro"><span class="ed-guide-sigil">${icon('sigil')}</span><p>You are the Ashwarden. Follow the cathedral path, recover its fire, and descend through seven chapters.</p></div>
+      <div class="ed-guide-layout"><section class="ed-guide-journey" aria-labelledby="ed-guide-route"><h3 id="ed-guide-route">Your first descent</h3><ol class="ed-guide-steps">
+        <li><span>01</span><div><strong>Leave the Last Hearth</strong><p>Practice moving in the safe arrival. Approach the nearby lectern and press <kbd>E</kbd> to recover a memory, then follow the inlaid path toward the nave.</p></div></li>
+        <li><span>02</span><div><strong>Kindle three ward-seals</strong><p>Diamonds on the map mark wards. Defeat their guardians, approach each ward, and press <kbd>E</kbd>. A bound ward becomes your checkpoint.</p></div></li>
+        <li><span>03</span><div><strong>Face the keeper</strong><p>Three bound wards wake the chapter’s keeper. Leave marked danger, strike during recovery, then use <kbd>E</kbd> at the open descent gate.</p></div></li>
+      </ol><div class="ed-guide-recovery">${icon('flask')}<div><strong>A way back to the fire</strong><p>Press <kbd>F</kbd> to heal. At a safe, bound ward, <kbd>E</kbd> refills flasks for ${FLASK_REFILL_COST} gold. Death retains progression and returns you to your checkpoint; encounters reset.</p></div></div><p class="ed-guide-optional">Memories and guarded caches are optional. The western Keeper’s Passage leads to Sister Ilyra’s reliquary.</p></section>
+      <section class="ed-controls-list ed-guide-controls" aria-labelledby="ed-guide-controls"><h3 id="ed-guide-controls">Controls</h3>${this.controls()}</section></div>
+      <div class="ed-guide-footer"><div><strong>Opening field notes</strong><p>Contextual hints in Chapter I. You can bring them back here after dismissing them.</p></div><button class="ed-button" data-action="toggle-guide" data-focus-key="toggle-guide" aria-pressed="${!this.hintsDismissed}">${this.hintsDismissed ? 'Show field notes' : 'Hide field notes'} ${icon(this.hintsDismissed ? 'eye' : 'close')}</button></div>
+      <p class="ed-guide-support">Play in a desktop browser with WebGL2, a keyboard, and a mouse. Touch and controller controls are not available. Progress stays in this browser; use <strong>Save & return to title</strong> before leaving a descent.</p>`;
+  }
+
+  private savesPanel(): string {
+    const canExport = this.hasSave || (this.state !== null && this.state.phase !== 'menu');
+    const pending = this.pendingImport;
+    return `<p class="ed-save-intro">Your descent is kept in this browser. A save file lets you bring it to another browser or to the online game. There is no account or cloud synchronization.</p>
+      <div class="ed-save-options"><section class="ed-save-option"><div class="ed-save-option-heading">${icon('ash')}<h3>Keep a copy</h3></div><p>Download your equipment, collected memories, and checkpoint before moving to another browser or replacing a descent.</p><button class="ed-button" data-action="export-save" data-focus-key="export-save" ${canExport ? '' : 'disabled'}>Download save ${icon('arrow')}</button>${canExport ? '' : '<small>Begin a descent or import a save first.</small>'}</section>
+      <section class="ed-save-option"><div class="ed-save-option-heading">${icon('home')}<h3>Bring a descent here</h3></div><p id="ed-save-file-help">Choose a checkpoint JSON file. You can review its progress before replacing anything.</p><label class="ed-save-file-label" for="ed-save-file">Choose save file</label><input id="ed-save-file" type="file" accept=".json,application/json" data-save-import data-focus-key="save-file" aria-describedby="ed-save-file-help"/></section></div>
+      ${this.importLoading ? '<p class="ed-save-feedback" role="status">Reading checkpoint…</p>' : ''}
+      ${this.saveFeedback ? `<p class="ed-save-feedback ${this.saveFeedback.ok ? 'ed-save-success' : 'ed-save-error'}" role="status">${icon(this.saveFeedback.ok ? 'check' : 'shield')}<span>${escape(this.saveFeedback.message)}</span></p>` : ''}
+      ${pending ? `<section class="ed-save-preview" aria-labelledby="ed-save-preview-title"><div class="ed-save-preview-heading"><div><span class="ed-eyebrow">CHECKPOINT READY TO IMPORT</span><h3 id="ed-save-preview-title">${escape(pending.chapterName)}</h3><p>${escape(this.importFilename)}</p></div>${icon('sigil')}</div><dl><div><dt>Level</dt><dd>${pending.level}</dd></div><div><dt>Memories</dt><dd>${pending.memories}</dd></div><div><dt>Journey</dt><dd>${pending.completed ? 'Campaign complete' : 'In progress'}</dd></div></dl><p class="ed-save-replace">${canExport ? 'This replaces the descent saved in this browser. Download a copy above if you want to keep it.' : 'This checkpoint will become your descent in this browser.'}</p><div class="ed-save-confirm"><button class="ed-button" data-action="cancel-import" data-focus-key="cancel-import">Cancel</button><button class="ed-button ed-primary" data-action="confirm-import" data-focus-key="confirm-import">${canExport ? 'Replace & continue' : 'Import & continue'} ${icon('arrow')}</button></div></section>` : ''}
+      <p class="ed-save-note">Continuing restores the last bound ward, or the chapter arrival. Equipment and discoveries are kept; encounters restart from that checkpoint. Clearing this site’s data removes its local save, so keep a downloaded copy.</p>`;
+  }
+
+  private clearSaveImport(): void {
+    this.importRequest++;
+    this.pendingImport = null;
+    this.importFilename = '';
+    this.importLoading = false;
+    this.saveFeedback = null;
+  }
+
+  private async inspectSave(file: File | undefined): Promise<void> {
+    if (!file || this.panel !== 'saves') return;
+    this.clearSaveImport();
+    const request = this.importRequest;
+    this.importFilename = file.name;
+    this.importLoading = true;
+    this.renderPanel(false);
+    let result: CheckpointInspection;
+    try { result = await this.actions.inspectSave(file); }
+    catch { result = { ok: false, message: 'This file could not be read. Choose a checkpoint JSON file and try again.' }; }
+    if (request !== this.importRequest || this.panel !== 'saves') return;
+    this.importLoading = false;
+    if (result.ok) this.pendingImport = result.checkpoint;
+    else this.saveFeedback = result;
+    this.renderPanel(false);
+    if (result.ok) this.node('dialog').querySelector<HTMLElement>('[data-action="cancel-import"]')?.focus();
   }
 
   private rangeSetting(setting: 'hudScale' | 'cameraZoom' | 'cameraShake', id: string, title: string, description: string, min: number, max: number, value: number): string {
@@ -750,7 +821,7 @@ export class GameUI {
       case 'confirm-start': this.closePanel(false); this.actions.start(); break;
       case 'continue': this.actions.continue(); break;
       case 'close': case 'resume': this.closePanel(); break;
-      case 'inventory': case 'talents': case 'journal': case 'settings': case 'pause': this.togglePanel(button.dataset.action); break;
+      case 'inventory': case 'talents': case 'journal': case 'settings': case 'guide': case 'saves': case 'pause': this.togglePanel(button.dataset.action); break;
       case 'memories': this.journalView = 'memories'; this.openPanel('journal'); break;
       case 'retry': this.closePanel(false); this.actions.retry(); break;
       case 'advance': this.closePanel(false); this.actions.advance(); break;
@@ -772,6 +843,15 @@ export class GameUI {
       case 'memory': this.selectedMemory = id; this.renderPanel(false); break;
       case 'memory-chapter': this.selectedChapter = Number(id); this.journalView = 'chapters'; this.renderPanel(false); break;
       case 'dismiss-hint': this.hintsDismissed = true; this.node('controls-hint').hidden = true; break;
+      case 'toggle-guide': this.hintsDismissed = !this.hintsDismissed; this.updateFieldGuide(); this.renderPanel(false); break;
+      case 'export-save': this.saveFeedback = this.actions.exportSave(); this.renderPanel(false); break;
+      case 'cancel-import': this.clearSaveImport(); this.saveFeedback = { ok: true, message: 'Import canceled. Your descent was not changed.' }; this.renderPanel(false); break;
+      case 'confirm-import': {
+        if (!this.pendingImport || this.importLoading) break;
+        const result = this.actions.importSave(this.pendingImport.serialized);
+        if (!result.ok) { this.saveFeedback = result; this.renderPanel(false); }
+        break;
+      }
     }
   }
 
@@ -792,6 +872,10 @@ export class GameUI {
 
   private onSettingInput(event: Event): void {
     const input = event.target as HTMLInputElement | HTMLSelectElement;
+    if (input.dataset.saveImport !== undefined) {
+      if (event.type === 'change' && input instanceof HTMLInputElement) void this.inspectSave(input.files?.[0]);
+      return;
+    }
     if (input.dataset.inventory) {
       if (input.dataset.inventory === 'rarity') this.inventoryRarity = input.value;
       if (input.dataset.inventory === 'sort') this.inventorySort = input.value as InventorySort;
@@ -849,7 +933,7 @@ export class GameUI {
 
   private shell(): string {
     return `<div class="ed-vignette"></div><div class="ed-hurt" data-node="hurt"></div>
-      <section class="ed-menu" data-node="menu" aria-label="Main menu"><header class="ed-menu-header"><div class="ed-studio-mark">${icon('sigil')}<span>AN ASHWARDEN CHRONICLE</span></div><span class="ed-build-label">OPENING PRODUCTION PASS · 0.2</span></header><div class="ed-menu-content"><div class="ed-menu-eyebrow"><span></span>A CHRONICLE IN SEVEN CHAPTERS</div><h1><span>Endless</span><span>Dungeon</span></h1><div class="ed-title-rule"><i></i>${icon('spark')}<i></i></div><h2>The Hollow Crown</h2><p class="ed-menu-description">Beneath the cathedral, a kingdom still burns.<br>Carry its last fire into the dark.</p><div class="ed-menu-actions"><button class="ed-button ed-primary ed-begin" data-action="start"><span data-node="new-game-label">Begin the descent</span>${icon('arrow')}</button><button class="ed-button ed-continue" data-action="continue" data-node="continue" hidden>Continue your descent ${icon('ash')}</button><div class="ed-menu-secondary"><button class="ed-text-button" data-action="journal">${icon('book')}Chronicle</button><span></span><button class="ed-text-button" data-action="settings">${icon('settings')}Settings</button></div></div><div class="ed-menu-note">${icon('keyboard')}<span>KEYBOARD & MOUSE<span class="ed-note-dot">·</span>HEADPHONES RECOMMENDED</span></div></div><div class="ed-menu-location"><span class="ed-menu-location-number"><span data-node="menu-location-current">I</span> <i>/ VII</i></span><div><span data-node="menu-location-eyebrow">THE DESCENT BEGINS</span><strong data-node="menu-location-name">The Ashen Threshold</strong></div></div><footer class="ed-menu-footer"><span>SEVEN SEALS. ONE LAST FIRE.</span><span>AN ORIGINAL VOXEL ACTION RPG</span></footer></section>
+      <section class="ed-menu" data-node="menu" aria-label="Main menu"><header class="ed-menu-header"><div class="ed-studio-mark">${icon('sigil')}<span>AN ASHWARDEN CHRONICLE</span></div><span class="ed-build-label">BROWSER RELEASE PASS · 0.3</span></header><div class="ed-menu-content"><div class="ed-menu-eyebrow"><span></span>A CHRONICLE IN SEVEN CHAPTERS</div><h1><span>Endless</span><span>Dungeon</span></h1><div class="ed-title-rule"><i></i>${icon('spark')}<i></i></div><h2>The Hollow Crown</h2><p class="ed-menu-description">Beneath the cathedral, a kingdom still burns.<br>Carry its last fire into the dark.</p><div class="ed-menu-actions"><button class="ed-button ed-primary ed-begin" data-action="start"><span data-node="new-game-label">Begin the descent</span>${icon('arrow')}</button><button class="ed-button ed-continue" data-action="continue" data-node="continue" hidden>Continue your descent ${icon('ash')}</button><div class="ed-menu-secondary"><button class="ed-text-button" data-action="guide">${icon('compass')}How to play</button><span></span><button class="ed-text-button" data-action="journal">${icon('book')}Chronicle</button><span></span><button class="ed-text-button" data-action="settings">${icon('settings')}Settings</button></div><button class="ed-text-button ed-menu-save" data-action="saves">${icon('ash')}Save files</button></div><div class="ed-menu-note">${icon('keyboard')}<span>DESKTOP BROWSER<span class="ed-note-dot">·</span>KEYBOARD & MOUSE</span></div></div><div class="ed-menu-location"><span class="ed-menu-location-number"><span data-node="menu-location-current">I</span> <i>/ VII</i></span><div><span data-node="menu-location-eyebrow">THE DESCENT BEGINS</span><strong data-node="menu-location-name">The Ashen Threshold</strong></div></div><footer class="ed-menu-footer"><span>SEVEN SEALS. ONE LAST FIRE.</span><span>AN ORIGINAL VOXEL ACTION RPG</span></footer></section>
       <section class="ed-hud" data-node="hud" aria-label="Game interface" hidden><div class="ed-hud-left"><div class="ed-character-badge">${icon('sigil')}<div><span>ASHWARDEN</span><strong>LEVEL <b data-node="level">01</b></strong></div><div class="ed-hud-tools"><button class="ed-icon-button" data-action="inventory" aria-label="Equipment (I)" title="Equipment · I">${icon('bag')}<kbd>I</kbd></button><button class="ed-icon-button" data-action="talents" aria-label="Talents (T)" title="Talents · T">${icon('sigil')}<kbd>T</kbd><span class="ed-button-badge" data-node="talent-count" hidden></span></button><button class="ed-icon-button" data-action="journal" aria-label="Chronicle (J)" title="Chronicle · J">${icon('book')}<kbd>J</kbd></button></div></div><div class="ed-location-heading"><span data-node="chapter-number">CHAPTER I</span><h2 data-node="chapter-name">The Ashen Threshold</h2><p data-node="chapter-subtitle"></p></div><div class="ed-objective" data-node="objective"><div class="ed-objective-mark" data-node="objective-icon">${icon('sigil')}</div><div><strong data-node="objective-title">Kindle the three ward-seals</strong><p data-node="objective-copy">Clear their guardians. Bind each seal with E.</p><span class="ed-objective-progress" data-node="objective-seals"><i></i><span data-node="seals">0 / 3</span> WARD-SEALS BOUND</span></div></div><div class="ed-exploration-progress"><div data-node="optional-objective">${icon('cache')}<span><small>OPTIONAL</small><strong data-node="optional-progress"></strong></span></div><button data-action="memories" aria-label="Open recovered memories">${icon('memory')}<span data-node="memory-progress"></span>${icon('chevron')}</button></div></div><div class="ed-hud-right"><div class="ed-map-frame"><span class="ed-map-north">N</span><canvas class="ed-map" data-node="map" width="260" height="260" aria-label="Map showing rooms, ward-seals, nearby enemies, and your position"></canvas><span class="ed-map-caption">${icon('compass')}<span data-node="map-location">The descent</span></span><div class="ed-map-legend"><span>${icon('sigil')} Ward</span><span>${icon('cache')} Cache</span><span>${icon('memory')} Memory</span></div></div><button class="ed-pause-button" data-action="pause" aria-label="Pause (Escape)">${icon('pause')}<kbd>ESC</kbd></button></div><div class="ed-boss" data-node="boss" hidden><span data-node="boss-title"></span><h3 data-node="boss-name"></h3><div class="ed-boss-hp" data-node="boss-hp" role="meter"><i data-node="boss-fill"></i></div><b>${icon('spark')}</b></div><div class="ed-elite" data-node="elite" hidden><span data-node="elite-title">ELITE THREAT</span><h3 data-node="elite-name"></h3><div data-node="elite-hp" class="ed-elite-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i data-node="elite-fill"></i></div></div><div class="ed-area-arrival" data-node="arrival" role="status" aria-live="polite" aria-atomic="true" hidden><span data-node="arrival-chapter"></span><h2 data-node="arrival-title"></h2><div class="ed-arrival-rule">${icon('spark')}</div><p data-node="arrival-subtitle"></p></div><div class="ed-context-prompt" data-node="interaction" hidden><kbd>E</kbd><div><strong data-node="interaction-text"></strong><small data-node="interaction-detail"></small></div></div><aside class="ed-controls-hint" data-node="controls-hint" aria-label="Contextual field guide"><button data-action="dismiss-hint" aria-label="Dismiss field guide">${icon('close')}</button><span class="ed-hint-eyebrow">${icon('compass')} FIELD NOTES</span><strong data-node="hint-title"></strong><p data-node="hint-copy"></p></aside><div class="ed-action-bar"><div class="ed-orb ed-health" data-node="hp-orb" role="meter"><div class="ed-orb-frame"><div class="ed-orb-bowl"><div class="ed-orb-liquid" data-node="hp-fill"></div></div><div class="ed-orb-shine"></div><div class="ed-orb-values"><strong data-node="hp">100</strong><span data-node="hp-max">/ 100</span></div></div><span class="ed-orb-label">VITALITY</span></div><div class="ed-skills-wrap"><div class="ed-skill-row">${SKILLS.map((skill) => `<div class="ed-skill-slot" data-skill="${skill.id}" tabindex="0" role="img" aria-label="${escape(skill.name)}. ${escape(skill.key)}. ${escape(skill.description)}" title="${escape(skill.name)} · ${escape(skill.key)}\n${escape(skill.description)}${skill.cost ? `\n${skill.cost} ember` : ''}"><div class="ed-skill-cooldown"></div><div class="ed-skill-icon">${icon(skillIcons[skill.id]!)}</div><span class="ed-skill-seconds"></span><kbd>${escape(skill.key)}</kbd>${skill.id === 'potion' ? '<span class="ed-flask-count" data-node="flasks">3</span>' : ''}<span class="ed-skill-tooltip"><strong>${escape(skill.name)}</strong><span>${escape(skill.description)}</span>${skill.cost ? `<small>${skill.cost} EMBER · ${skill.cooldown}s COOLDOWN</small>` : ''}</span></div>`).join('')}</div><div class="ed-xp-track" data-node="xp-track" role="meter" aria-label="Experience"><span data-node="xp-fill"></span></div><span class="ed-skill-bar-caption">KEEP THE FIRE ALIVE</span></div><div class="ed-orb ed-mana" data-node="mana-orb" role="meter"><div class="ed-orb-frame"><div class="ed-orb-bowl"><div class="ed-orb-liquid" data-node="mana-fill"></div></div><div class="ed-orb-shine"></div><div class="ed-orb-values"><strong data-node="mana">100</strong><span data-node="mana-max">/ 100</span></div></div><span class="ed-orb-label">EMBER</span></div></div></section>
       <div class="ed-world-numbers" data-node="numbers" aria-hidden="true"></div><div class="ed-toasts" data-node="toasts" role="status" aria-live="polite" aria-atomic="false"></div><div class="ed-outcome" data-node="outcome" hidden></div><div class="ed-dialog-layer" data-node="dialog-layer" hidden><section class="ed-dialog" data-node="dialog" role="dialog" aria-modal="true" aria-labelledby="ed-dialog-title"></section></div>`;
   }

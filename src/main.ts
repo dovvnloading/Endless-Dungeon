@@ -10,6 +10,7 @@ import { DungeonRenderer } from './engine/renderer';
 import { GameInput } from './engine/input';
 import { AudioEngine } from './engine/audio';
 import { GameUI, type Settings } from './ui/interface';
+import { inspectCheckpointFile, prepareCheckpoint } from './platform/checkpoint-files';
 
 const SAVE_KEY = 'endless-dungeon:checkpoint:v1';
 const SETTINGS_KEY = 'endless-dungeon:settings:v1';
@@ -50,6 +51,7 @@ async function boot(): Promise<void> {
   let input: GameInput;
   let ui: GameUI;
   let contextLost = false;
+  let frameFailed = false;
   let saveWarningShown = false;
   let userStarted = false;
   let raf = 0;
@@ -57,16 +59,26 @@ async function boot(): Promise<void> {
   let lastFrame = performance.now();
   let uiElapsed = 0;
   let saveElapsed = 0;
+  const downloads = new Map<string, ReturnType<typeof setTimeout>>();
   const renderer = new DungeonRenderer(document.getElementById('game')!, settings, lost => {
     contextLost = lost;
     if (lost) {
-      input?.clear(); engine.pause();
+      input?.clear();
+      if (engine.state.phase === 'playing' && ui) ui.togglePanel('pause');
+      else engine.pause();
+      audio.setActive(false);
       ui?.toast('Graphics paused while the browser restores the scene.', 'warning');
-    } else { ui?.toast('Graphics restored. Press Escape to resume.'); ui?.togglePanel('pause'); }
+    } else {
+      // Restoration must never toggle an already-open menu closed or resume combat.
+      lastFrame = performance.now();
+      if (engine.state.phase === 'playing') engine.pause();
+      if (engine.state.phase === 'paused' && !ui?.panelOpen) ui?.togglePanel('pause');
+      ui?.toast('Graphics restored. Resume when you are ready.');
+    }
   });
 
   const save = (): void => {
-    if (!userStarted || engine.state.phase === 'menu') return;
+    if (frameFailed || !userStarted || engine.state.phase === 'menu') return;
     const success = writeStorage(SAVE_KEY, engine.serialize());
     if (success) ui.setHasSave(true);
     else if (!saveWarningShown) { ui.toast('Browser storage is unavailable. You can play, but this descent cannot be saved.', 'warning'); saveWarningShown = true; }
@@ -82,10 +94,48 @@ async function boot(): Promise<void> {
       else { ui.toast('This checkpoint could not be read. Begin a new descent to start safely.', 'warning'); ui.setHasSave(false); }
     },
     pause: () => { engine.pause(); input?.clear(); save(); audio.setActive(false); refresh(); },
-    resume: () => { engine.resume(); input?.clear(); refresh(); focusWorld(); },
+    resume: () => {
+      if (frameFailed) return;
+      if (contextLost) { ui.toast('Graphics are still restoring. The descent remains paused.', 'warning'); return; }
+      engine.resume(); input?.clear(); refresh(); focusWorld();
+    },
     retry: () => { engine.restartCheckpoint(); input?.clear(); save(); refresh(); focusWorld(); },
     advance: () => { engine.advanceChapter(); input?.clear(); save(); refresh(); focusWorld(); },
     quit: () => { save(); input?.clear(); engine.pause(); engine.state.phase = 'menu'; audio.setActive(false); refresh(); },
+    exportSave: () => {
+      const source = userStarted && engine.state.phase !== 'menu' ? engine.serialize() : readStorage(SAVE_KEY);
+      if (!source) return { ok: false, message: 'Begin a descent before downloading a save.' };
+      const inspected = prepareCheckpoint(source);
+      if (!inspected.ok) return inspected;
+      try {
+        const url = URL.createObjectURL(new Blob([inspected.checkpoint.serialized], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `hollow-crown-level-${inspected.checkpoint.level}-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.append(link); link.click(); link.remove();
+        downloads.set(url, setTimeout(() => { URL.revokeObjectURL(url); downloads.delete(url); }, 30_000));
+        return { ok: true, message: 'Save download started. Keep this file to restore your checkpoint in another browser or site.' };
+      } catch {
+        return { ok: false, message: 'The download could not start. Allow downloads for this site and try again.' };
+      }
+    },
+    inspectSave: inspectCheckpointFile,
+    importSave: serialized => {
+      // Revalidate at confirmation; no untrusted preview data is applied to the run.
+      if (!engine.loadSave(serialized)) return { ok: false, message: 'This checkpoint could not be restored. Your current descent has not been changed.' };
+      userStarted = true;
+      input?.clear(); ui.closePanel(false); void audio.unlock();
+      const stored = writeStorage(SAVE_KEY, engine.serialize());
+      if (stored) ui.setHasSave(true);
+      else saveWarningShown = true;
+      refresh(); focusWorld();
+      const result = {
+        ok: true,
+        message: stored ? 'Checkpoint imported. Your descent is saved in this browser.' : 'Checkpoint imported for this session. Browser storage is unavailable; keep your save file and download again before leaving.',
+      };
+      ui.toast(result.message, stored ? 'success' : 'warning');
+      return result;
+    },
     equip: id => { engine.equipItem(id); audio.ui(); save(); refresh(); },
     salvage: id => { engine.salvageItem(id); audio.ui(); save(); refresh(); },
     toggleItemLock: id => { engine.toggleItemLock(id); audio.ui(); save(); refresh(); },
@@ -104,7 +154,8 @@ async function boot(): Promise<void> {
   }, settings);
   ui.setHasSave(readStorage(SAVE_KEY) !== null);
   refresh();
-  input = new GameInput(renderer.canvas, renderer, () => contextLost || ui.isBlockingInput, shortcut => {
+  input = new GameInput(renderer.canvas, renderer, () => frameFailed || contextLost || ui.isBlockingInput, shortcut => {
+    if (frameFailed) return;
     if (shortcut === 'escape') ui.handleEscape();
     else if (engine.state.phase !== 'dead') ui.togglePanel(shortcut);
     refresh();
@@ -119,7 +170,7 @@ async function boot(): Promise<void> {
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('pagehide', save);
 
-  const frame = (now: number) => {
+  const updateFrame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const dt = Math.max(0, Math.min(0.1, (now - lastFrame) / 1000));
     lastFrame = now;
@@ -146,6 +197,17 @@ async function boot(): Promise<void> {
     frameCount++;
     if (frameCount === 2) { const boot = document.getElementById('boot'); boot?.classList.add('ready'); setTimeout(() => boot?.remove(), 400); }
   };
+  const frame = (now: number) => {
+    try {
+      updateFrame(now);
+    } catch (error) {
+      frameFailed = true;
+      cancelAnimationFrame(raf);
+      input.clear(); engine.pause(); audio.setActive(false);
+      console.error('Game frame failed:', error);
+      showFailure('The game could not continue drawing the scene. Reload to return to your last saved checkpoint. If this happens again, try a current desktop browser with hardware acceleration enabled.');
+    }
+  };
 
   // Read-only diagnostics support browser smoke checks without shipping a mutation/cheat API.
   Object.defineProperty(window, '__ENDLESS_DUNGEON__', {
@@ -160,6 +222,8 @@ async function boot(): Promise<void> {
     document.removeEventListener('visibilitychange', visibility); window.removeEventListener('pagehide', save);
     delete (window as unknown as Record<string, unknown>).__ENDLESS_DUNGEON__;
     delete (window as unknown as Record<string, unknown>).__ED_DEV__;
+    for (const [url, timeout] of downloads) { clearTimeout(timeout); URL.revokeObjectURL(url); }
+    downloads.clear();
   });
   // Let the loading label paint before creating the first chapter's GPU resources.
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));

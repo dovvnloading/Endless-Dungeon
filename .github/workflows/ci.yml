@@ -1,4 +1,4 @@
-name: Quality gates
+name: Quality gates and GitHub Pages
 
 on:
   push:
@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt an in-flight production deployment. PRs remain replaceable.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   validate:
@@ -42,6 +43,15 @@ jobs:
       - name: Exercise the production browser build
         run: npm run test:e2e
 
+      - name: Check movement, targeting, and pointer release
+        run: npm run test:input
+
+      - name: Check save transfer and graphics recovery
+        run: npm run test:release
+
+      - name: Verify the game at the GitHub Pages project path
+        run: npm run test:pages
+
       - name: Preserve browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -61,3 +71,35 @@ jobs:
             THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           retention-days: 14
+
+      - name: Package the verified build for GitHub Pages
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: dist/
+          retention-days: 7
+
+  deploy:
+    name: Publish the playable game
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      # Enable Settings > Pages > Source: GitHub Actions once for this repository.
+      # The default workflow token cannot enable a previously disabled Pages site.
+      - name: Check GitHub Pages configuration
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Deploy the verified artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
