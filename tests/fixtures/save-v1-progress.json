@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "seed": 84021,
+  "chapter": 2,
+  "rngState": 3170169468,
+  "nextId": 586,
+  "phase": "playing",
+  "player": {
+    "level": 7,
+    "xp": 338,
+    "gold": 338,
+    "potions": 4,
+    "talentPoints": 0,
+    "inventory": [
+      {
+        "id": "warden-blade",
+        "name": "Ashwarden’s Oath",
+        "slot": "weapon",
+        "rarity": "common",
+        "level": 1,
+        "description": "A service blade, worn smooth by generations of keepers.",
+        "stats": {
+          "damage": 6
+        }
+      },
+      {
+        "id": "relic-84021-59",
+        "name": "Mournful Pilgrim Plate of Remembrance",
+        "slot": "armor",
+        "rarity": "rare",
+        "level": 3,
+        "stats": {
+          "armor": 7,
+          "maxHp": 16,
+          "moveSpeed": 0.038,
+          "damage": 2
+        },
+        "description": "Recovered from the buried city. Its maker’s mark has almost worn away."
+      },
+      {
+        "id": "relic-84021-76",
+        "name": "Unbroken Furnace Mantle",
+        "slot": "armor",
+        "rarity": "magic",
+        "level": 3,
+        "stats": {
+          "armor": 8,
+          "maxHp": 27
+        },
+        "description": "Recovered from the buried city. Its maker’s mark has almost worn away."
+      },
+      {
+        "id": "relic-84021-101",
+        "name": "Gilded Seal Fragment",
+        "slot": "relic",
+        "rarity": "magic",
+        "level": 4,
+        "stats": {
+          "maxHp": 30,
+          "manaRegen": 0.6
+        },
+        "description": "Recovered from the buried city. Its maker’s mark has almost worn away."
+      },
+      {
+        "id": "relic-84021-200",
+        "name": "The Bellkeeper’s Answer",
+        "slot": "armor",
+        "rarity": "legendary",
+        "level": 5,
+        "stats": {
+          "armor": 12,
+          "maxHp": 45,
+          "damage": 3,
+          "critChance": 0.035
+        },
+        "description": "A memory carried from the heart of a broken seal."
+      },
+      {
+        "id": "relic-84021-264",
+        "name": "Resolute Ritual Cleaver",
+        "slot": "weapon",
+        "rarity": "magic",
+        "level": 6,
+        "stats": {
+          "damage": 16,
+          "critChance": 0.036
+        },
+        "description": "Recovered from the buried city. Its maker’s mark has almost worn away."
+      },
+      {
+        "id": "relic-84021-286",
+        "name": "Unbroken Warden Blade",
+        "slot": "weapon",
+        "rarity": "magic",
+        "level": 7,
+        "stats": {
+          "damage": 15,
+          "manaRegen": 0.7
+        },
+        "description": "Recovered from the buried city. Its maker’s mark has almost worn away."
+      },
+      {
+        "id": "relic-84021-563",
+        "name": "Memory of the Tide",
+        "slot": "armor",
+        "rarity": "legendary",
+        "level": 7,
+        "stats": {
+          "armor": 16,
+          "maxHp": 61,
+          "damage": 3,
+          "critChance": 0.035
+        },
+        "description": "A memory carried from the heart of a broken seal."
+      }
+    ],
+    "equipment": {
+      "weapon": "relic-84021-264",
+      "armor": "relic-84021-563",
+      "relic": "relic-84021-101"
+    },
+    "talents": {
+      "tempered-edge": 5,
+      "iron-vow": 1
+    }
+  },
+  "enemies": [
+    {
+      "id": 565,
+      "kind": "husk",
+      "elite": false,
+      "x": -0.5406733046928461,
+      "z": 16.065068952253807
+    },
+    {
+      "id": 566,
+      "kind": "husk",
+      "elite": false,
+      "x": 1.3130411459723776,
+      "z": 12.869347368952223
+    },
+    {
+      "id": 567,
+      "kind": "husk",
+      "elite": false,
+      "x": -1.1390092485292282,
+      "z": 13.116184398790663
+    },
+    {
+      "id": 568,
+      "kind": "stalker",
+      "elite": false,
+      "x": 0.07966269991356914,
+      "z": 6.083198726499049
+    },
+    {
+      "id": 569,
+      "kind": "stalker",
+      "elite": false,
+      "x": 0.6771260349431459,
+      "z": 3.3200503712391005
+    },
+    {
+      "id": 570,
+      "kind": "stalker",
+      "elite": false,
+      "x": -1.492795294880488,
+      "z": 2.6959038098326658
+    },
+    {
+      "id": 571,
+      "kind": "husk",
+      "elite": false,
+      "x": -19.31315686277798,
+      "z": 5.799890058279692
+    },
+    {
+      "id": 572,
+      "kind": "husk",
+      "elite": false,
+      "x": -18.362528603742646,
+      "z": 3.944658114684902
+    },
+    {
+      "id": 573,
+      "kind": "husk",
+      "elite": false,
+      "x": -19.895529272008947,
+      "z": 3.7828873314475624
+    },
+    {
+      "id": 574,
+      "kind": "acolyte",
+      "elite": false,
+      "x": -17.2,
+      "z": 0
+    },
+    {
+      "id": 575,
+      "kind": "brute",
+      "elite": false,
+      "x": -21,
+      "z": 2
+    },
+    {
+      "id": 576,
+      "kind": "stalker",
+      "elite": false,
+      "x": 18.95905995679008,
+      "z": -7.598317694764164
+    },
+    {
+      "id": 577,
+      "kind": "stalker",
+      "elite": false,
+      "x": 19.75639418848148,
+      "z": -8.891819009212554
+    },
+    {
+      "id": 578,
+      "kind": "stalker",
+      "elite": false,
+      "x": 17.892113292313496,
+      "z": -9.459197163755428
+    },
+    {
+      "id": 579,
+      "kind": "acolyte",
+      "elite": false,
+      "x": 17.2,
+      "z": -13
+    },
+    {
+      "id": 580,
+      "kind": "brute",
+      "elite": false,
+      "x": 17,
+      "z": -11
+    },
+    {
+      "id": 581,
+      "kind": "husk",
+      "elite": false,
+      "x": -8.123280479309697,
+      "z": -21.440554111902742
+    },
+    {
+      "id": 582,
+      "kind": "husk",
+      "elite": false,
+      "x": -7.217042985014592,
+      "z": -23.69061318569092
+    },
+    {
+      "id": 583,
+      "kind": "husk",
+      "elite": false,
+      "x": -9.328746089439218,
+      "z": -24.30875101108554
+    },
+    {
+      "id": 584,
+      "kind": "acolyte",
+      "elite": false,
+      "x": -6.2,
+      "z": -28
+    },
+    {
+      "id": 585,
+      "kind": "brute",
+      "elite": true,
+      "x": -10,
+      "z": -26
+    }
+  ],
+  "activatedShrines": [],
+  "bossAwake": false,
+  "bossDefeated": false,
+  "checkpoint": {
+    "x": 0,
+    "z": 25
+  },
+  "stats": {
+    "kills": 42,
+    "damageDealt": 8542,
+    "damageTaken": 269,
+    "itemsFound": 7,
+    "sealsBound": 6,
+    "elapsed": 147.00000000000912,
+    "deaths": 0,
+    "chaptersCleared": 2
+  },
+  "time": 147.00000000000912,
+  "loot": []
+}

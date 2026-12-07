@@ -1,107 +1,117 @@
-# First playable validation
+# Opening production pass validation
 
-**Build stage:** 0.1.0, first playable pass. **Validation date:** December 7, 2026.
+**Build stage:** 0.2.0, opening production pass. **Validation date:** December 7, 2026.
 
-This report records observed checks and their limits. It does not certify AAA production readiness, photoreal fidelity, human-tested balance, or target-hardware frame rates.
+This report records the second pass over the playable seven-chapter foundation. It distinguishes simulation tests, real browser inputs, valid checkpoint fixtures, and visual inspection. These checks do not certify final AAA production quality, photoreal fidelity, human-tested balance, or target-device frame rates. The [archived v0.1 report](VALIDATION_V0_1.md) retains the baseline evidence.
 
 ## Canonical checks
 
-`npm run check` passed strict TypeScript validation, **25 automated tests**, and the optimized production build. The distributable includes third-party renderer/font notices and bundled font files; it has no runtime CDN dependency.
+`npm run check` passed strict TypeScript, **47 automated tests**, and the optimized production build (`index-CYIK5vYO.js`). The application bundles its fonts and renderer and includes third-party notices; there is no runtime CDN dependency. Direct dependency versions remain unchanged from v0.1.
 
-| Evidence | What was checked |
+| Area | Observed evidence |
 | --- | --- |
-| Simulation and navigation | Reproducible seeded streams; seven layouts; objective reachability across representative seeds; actual path following around corners; swept collision; fixed-step parity; bounded long frames; paused state |
-| Combat | Cleave anticipation, facing, range, recovery and line of sight; projectile costs and piercing identity; Nova damage/stagger; enemy windup and defensive timing; cooldown priority |
-| Progression | Equipment, stat derivation, talent allocation, salvage, healing, guarded wards, boss rewards, intentional exits, all seven transitions and final victory |
-| Persistence | Valid checkpoint restoration, atomic rejection of malformed saves, enum type checks, unique item identities, bounded uncollected rewards, collectible reward placement, death recovery and saved victory |
-| Geometry | Hidden-face removal, material grouping, bounds, outward triangle winding, invalid allocation rejection, and closed chamfered architectural cells |
-| Production dependencies | `npm audit --omit=dev` reported zero known vulnerabilities at validation time; this is a dependency advisory check, not a comprehensive security audit |
+| Simulation, navigation and baseline systems | Fixed-step parity, bounded long frames, pause, swept collision, ground navigation, combat timing, resource/cooldown costs, equipment/talents, ward/boss/exit gates, death recovery, reward bounds and valid drops |
+| Expanded opening and discoveries | Safe Last Hearth arrival, connected optional route, reachable interaction approaches for physical lecterns/chests in all chapters, guarded one-use rewards, full-pack recovery, and persistence through actual death/retry |
+| Relic mechanics | Delayed Nova echo at its original position without a second cost; distinct-target Lance redirection with reduced damage; bounded damaging patches along an actual dodge |
+| Equipment safety | Protected items cannot be salvaged; locks persist and can be deliberately removed |
+| Persistence | Real v1 journeys migrate while retaining progression and item identities; v2 rejects unknown powers, invalid locks, impossible discovery IDs and forged migration provenance; malformed saves fail atomically |
+| Character geometry and lifecycle | Six rigs retain finite weighted vertices, valid joint indices, conservative action/death/revival bounds, shared surface resources, and independently disposed skeleton textures |
+| Action presentation | A shorter spell interrupts the cleave-facing lock by actual action identity, rather than relying on a longer animation timer |
+| Mocked audio lifecycle | Exact mute, 24-short-voice cap, six persistent sources, bounded local threat pressure, unavailable/suspended contexts, retry, partial initialization cleanup and disposal |
+| Architectural/voxel geometry | Hidden-face removal, grouping, bounds, outward winding, invalid allocation rejection, and closed chamfered cells and dressed floor slabs |
+| Landmark placement | The actual landmark generator's substantial supports and boiler bodies clear the union of traversable rooms across all seven layouts; affected windows and the crossing boiler retain bounded local placements |
 
-### Full campaign regression
+The test composition is **34 simulation tests, 6 presentation tests, 5 voxel/geometry tests, and 2 landmark-placement tests**. Mocked audio tests verify lifecycle and limits, not how the mix sounds on real headphones or speakers.
 
-`tests/simulation-campaign.test.ts` completes the campaign through ordinary input and public gameplay actions. It moves, aims, attacks, dodges, heals, collects equipment, chooses equipment and talents, binds wards, defeats bosses, uses exits, and saves/reloads victory. It does not change health, damage, enemy populations, positions, objective flags, or rewards to force completion.
+## Ordinary-action full campaign
 
-The deterministic run completed seven chapters with 185 kills, 41 found items, level 16, and no deaths, while taking 1,647 damage. It used approximately 461 seconds of simulated time. This agent has perfect information and immediate equipment decisions: its time and survival are **progression evidence, not a human completion-time or balance claim**.
+The campaign regression uses ordinary movement, targeting, skills, dodge, healing, interactions, and public equipment/talent actions. It does not force health, damage, enemy populations, coordinates, objective flags, or rewards to reach completion. Its policy now seeks both memories and the guarded reliquary in every chapter before continuing.
 
-## Production browser smoke
+| Result | Observed value |
+| --- | ---: |
+| Chapters completed | 7 |
+| Ward-seals bound | 21 |
+| Memories recovered | 14 |
+| Relic caches opened | 7 |
+| Enemies defeated | 192 |
+| Items found | 57 |
+| Final level | 16 |
+| Deaths | 0 |
+| Damage taken | 1,934 |
+| Simulated duration | 704.6 seconds |
+| Nova echo / ember trail / Lance redirect proc events | 8 / 190 / 5 |
 
-`npm run test:e2e` passed **11 groups of checks** against the built application:
+The agent has exact knowledge of nearby simulation state and immediate equipment decisions. Its duration and survival are **progression evidence, not human completion-time estimates or a final balance assessment**. The extended Chapter V time includes the policy's navigation/targeting behavior; it is not an authored chapter-length target.
 
-1. Title screen and WebGL2 initialization.
-2. New descent, populated encounters, and checkpoint write.
-3. Keyboard movement changing authoritative position.
-4. Fast ground clicks reaching the navigation system.
-5. Nova resource use and dodge cooldown.
-6. Equipment, modal pause, and Escape resume.
-7. Talents and all seven journal entries.
-8. Persisted graphics/motion settings and the smaller desktop layout.
-9. Return to title, protected new-game replacement, and Continue.
-10. Checkpoint persistence after a full page reload.
-11. No page exceptions or WebGL shader errors.
+The generated chapter-entry, earned-cache, awakened-Bellkeeper and final-victory fixtures all pass a real load round trip. They preserve the game's checkpoint semantics: the optional cache fixture resumes at the Last Hearth because no ward has been bound; the boss fixture resumes at the actual third ward at `(18, -7)`.
 
-The run recorded **zero console warnings and zero errors**. Screenshots were inspected at 1440×900 and 1280×720. Browser evidence and a structured report are generated under the ignored `artifacts/` directory; CI uploads these artifacts.
+## Save migration review
 
-Routine evidence screenshots have a separate, bounded **90-second capture budget**. The first GitHub run initialized the game but exceeded Playwright's 30-second default while capturing gameplay on its software-rendered runner. The capture budget was increased without changing gameplay assertions, the 45-second state waits, viewports, graphics presets, or PNG evidence. This accommodates evidence capture; it is not a frame-rate or responsiveness guarantee. Current remote workflow results are visible on [pull request #1](https://github.com/dovvnloading/Endless-Dungeon/pull/1).
+Version 2 retains the existing browser storage key. It accepts supported v1 data through explicit migration, preserves item IDs and existing progression, moves the old unbound opening arrival to the Last Hearth, and introduces optional encounter guardians once. A v2 payload cannot claim decoder-only migration provenance.
 
-The UI was additionally checked in isolated browser fixtures for focus trapping/restoration, equipment comparisons including lost stats, action callbacks, skill-tile focus followed by movement, outcome → journal → outcome transitions, and narrow-layout overflow. Those fixture images are not used as game-render evidence.
+Two real v1 snapshots are retained as repository regression fixtures. An additional independent audit migrated and round-tripped eight previously earned v1 states: seven chapter checkpoints and the active first boss. The new optional-route work preserves the original wards, boss and exit coordinates. Discovery IDs are checked against reachable campaign content, and used objects are rebuilt from persisted discovery state.
 
-## Production renderer and chapter restoration
+## Production browser review
 
-`artifacts/chapter-render-report.json` records **13 passed checks**, with zero errors and zero warnings. The production `dist/` build was loaded in Chromium. Checkpoint fixtures were generated by the ordinary-action campaign simulation, restored through browser local storage, and opened using the real **Continue** control. No renderer or simulation mutation API was used.
+The extended production review ran against `index-t9m3DOeC.js`, with the corrected landmark geometry. Fifteen assertion groups were observed passing through the live Bellkeeper encounter: fresh High startup, first-memory input, earned relic protection/equipment, options, all seven valid chapter restores, and repeated scene replacement. An execution-session interruption ended that run before its victory/reload checks and final report were written. It is retained as partial evidence; no completed full-run or zero-error total is claimed for that interrupted session.
 
-The checks covered:
+The final simulation correction resets unused ember-trail charges when a later dodge starts, including after changing relics. A focused regression first reproduced three unauthorized patches, then observed zero after the fix. The final render correction replaces legacy disconnected stacks of wood inside Chapter V's combat floor with shallow root litter; its continuous exterior root assemblies remain the tall organic silhouette.
 
-1. Default High quality rendering during chapter-I gameplay at 1280×800.
-2. High → Balanced → High changes through the actual Settings controls.
-3. High quality rendering after a live resize to 1440×900.
-4. Seven separate chapter checkpoint restores, each producing the correct world and chapter header.
-5. Repeated chapter replacement with stable live resource counts after the actor cache warmed up.
-6. Actual ground movement, Cinder Nova, and Ember Lance during a visible boss encounter.
-7. Absence of page exceptions and shader errors throughout those flows.
+Both remaining browser gates completed on final `index-CYIK5vYO.js`:
 
-The seven checkpoint scenes were **The Ashen Threshold, The Drowned Archive, The Cinderworks, The Pale Ossuary, The Viridian Wound, The Astral Bastion, and The Hollow Crown**. This verifies that every chapter configuration reaches the production renderer through the normal save/continue route; it does not turn those compact configurations into fully authored production chapters.
+| Gate | Result and scope |
+| --- | --- |
+| `npm run test:production -- --targeted` | **7 assertion groups passed, zero errors and zero warnings.** Actual ground navigation to the earned/opened reliquary, corrected Chapter V, repeated scene replacement, saved victory with all 14 memories, modal return focus, protected new-game cancellation, and full reload/Continue recovery |
+| `npm run test:e2e` | **11 assertion groups passed, exit 0, zero errors and zero warnings.** WebGL initialization, new-game checkpoint, keyboard and ground-click movement, real skill/resource/cooldown changes, equipment pause/resume, talents/journal, persisted quality/reduced-motion settings, smaller desktop layout, protected save replacement, Continue and full reload |
 
-### Resource replacement evidence
+The targeted review used Balanced for its route and scene-replacement sequence, High at 1440×900 for the opened-reliquary capture, and Balanced at 1280×800 for Chapter V/victory. Canonical smoke used Balanced at 1440×900 followed by Low at 1280×720. Each selected review completed before its browser closed. Reports are written to `artifacts/production-review/report-targeted.json` and `artifacts/smoke-report.json`; the earlier interrupted full review retains its separate partial record.
 
-The renderer's reported live counts for chapter I were:
+The route initially requested two points inside real seeded pillars. The harness was corrected to use walkable waypoints and wait three rendered frames for camera settlement between successful arrivals. The game's collision behavior, the 1.25-meter arrival assertion, and the 45-second state timeout were retained. This was a review-route correction, not a disabled gameplay check.
 
-| Observation | Geometries | Textures | Draw calls | Triangles |
+To reproduce from a clean checkout:
+
+```bash
+npm ci
+npm run check
+npx playwright install chromium
+npm run test:e2e
+npm run test:production -- --targeted
+```
+
+`npm run test:production` selects the longer, complete review. Its earlier interrupted execution must not be reported as a completed pass. Both modes export earned campaign fixtures by running the existing simulation regression, and their reports remain `passed: false` until every selected assertion completes.
+
+## Runtime capture and resource evidence
+
+The publication gallery contains native browser JPEG captures at quality 86, without cropping, image editing or transcoding:
+
+| Capture | State and settings |
+| --- | --- |
+| [Title](media/title.jpg) | Fresh title, 1440×900, High |
+| [Opening](media/first-playable.jpg) | Fresh Last Hearth arrival, 1440×900, High |
+| [Earned equipment](media/equipment.jpg) | Actually earned Ilyra's Refrain, equipped/protected through the UI, power explanation scrolled into view, 1440×900, High |
+| [Opened reliquary](media/reliquary.jpg) | Earned cache checkpoint, nine real navigation waypoints around physical pillars, open hinged chest, 1440×900, High |
+| [Bellkeeper](media/bellkeeper.jpg) | Earned third-ward checkpoint, real navigation and Nova/Lance inputs, 1280×800, Balanced |
+
+Motion is enabled and audio muted in these captures. Title, opening, equipment and Bellkeeper use `index-t9m3DOeC.js`; the final build changes the isolated trail-budget rule and Chapter V's root litter, leaving the pictured Chapter I presentation intact. The reliquary uses final `index-CYIK5vYO.js`. The final Chapter V recapture is recorded in the targeted review. No generated concept image or static mockup is used as application evidence.
+
+The independent visual review inspected all seven chapter arrivals and the opening, memory prompt, equipment and action frames. It found readable role silhouettes and no obvious detached joints or floating actor in the observed poses. The corrected Crown window is visible outside the nave; the exact Cinderworks crossing-boiler clearance is established by the real-geometry regression because that location lies outside its arrival capture. These stills do not establish animation quality throughout movement or a subjective audio mix.
+
+### Measured scene replacement
+
+The completed resource assertion on final `index-CYIK5vYO.js` used **Balanced quality at 1280×800**, restoring valid saves through Continue. Its sequence was Chapter I → Chapter V → Chapter I → Chapter I:
+
+| Chapter I observation | Geometries | Textures | Reported draw calls | Reported triangles |
 | --- | ---: | ---: | ---: | ---: |
-| Before visiting the other chapters | 51 | 19 | 354 | 751,713 |
-| After visiting all seven chapters and returning | 58 | 19 | 354 | 751,713 |
-| After repeating the first-chapter replacement | 58 | 19 | 354 | 751,713 |
+| First sample | 47 | 40 | 280 | 786,449 |
+| Return after Chapter V | 47 | 40 | 280 | 786,449 |
+| Repeated replacement | 47 | 40 | 280 | 786,449 |
 
-The seven additional geometries are consistent with the bounded actor-rig cache acquiring enemy kinds during the tour. The subsequent replacement retained the same geometry and texture counts. This is evidence of a plateau during the tested replacement sequence, not a long-session memory or GPU-performance certification.
+This is an observed plateau over the tested replacement sequence, not a long-session memory or hardware-performance certification. The earlier seven-chapter tour also passed its repeated-resource assertion before interruption, but its exact values were not serialized and are not reconstructed here.
 
-## Saved victory and keyboard focus
+## Environment and remaining acceptance work
 
-`artifacts/saved-victory-report.json` records **four passed checks**, with zero errors and zero warnings, against the latest production build. A valid completed-campaign save was restored through the real **Continue** control, and subsequent interaction used browser inputs with read-only state inspection.
+Local checks use Node.js 24.22.3, npm 11.19.1, Chromium 158.0.8127.0 and the committed lockfile. Browser rendering uses software SwiftShader in managed Linux, with the executable supplied through `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. GitHub Actions installs its own Playwright Chromium and runs the clean-install canonical and browser gates.
 
-- Continue retained the `victory` phase in chapter VII and focused the primary **Return to the surface** button.
-- A keyboard round trip through the Chronicle restored the victory dialog and its prior focus.
-- Keyboard activation of **Return to the surface** reached the title screen while retaining the completed save.
-- The sequence produced no browser exceptions, shader errors, or warnings.
+The six sculpted role profiles are generated and articulated in the runtime. The seven keepers still share a base sculpture. The audio is original procedural synthesis; final performances, a professionally reviewed mix, and subjective device listening are not established by mock tests. Chapters II–VII remain compact configurations with additional landmarks and discoveries, rather than completed full-length production chapters.
 
-## Runtime captures
-
-The publication gallery uses native browser JPEG screenshots from the actual application:
-
-- [Title screen](media/title.jpg)
-- [Opening gameplay](media/first-playable.jpg)
-- [Equipment interface](media/equipment.jpg)
-
-All three gallery images were captured from the production build at **1440×900, High quality**, with SSAO and bloom enabled, motion enabled, and audio muted. They are native browser JPEG captures at quality 82, without image editing or transcoding. Each was visually inspected: the live cathedral title, a chapter-I checkpoint restored through Continue, and its actual equipment interface render correctly. These are application captures, not promotional artwork.
-
-The initial capture review exposed a dark title view while the camera eased from the player's spawn toward the menu composition. Matched settled composer and direct-render captures showed a healthy scene. Phase entry now initializes the camera at the intended composition while retaining its idle motion. A subsequent production check verified **two fresh High-quality title loads** and the real **title → Continue → equipment → return to title** flow, including a check that the menu target projects to the viewport center. Both fresh title captures and the return capture were visually inspected. `artifacts/native-jpeg-report.json` records the three passed checks, with **zero errors and zero warnings**; the gallery images come from that corrected build.
-
-## Environment and limits
-
-Validation used Node.js 24.22.3, npm 11.19.1, Chromium 158.0.8127.0, and the committed dependency lockfile. Browser rendering used **software SwiftShader** in a managed Linux environment. The browser executable was supplied through `PLAYWRIGHT_CHROMIUM_EXECUTABLE`; the CI workflow installs its own Playwright Chromium.
-
-Software rendering is useful for shader compatibility, state transitions, input, and screenshot review. It does not establish a 60 fps result on a player's GPU. Target-hardware profiling, long-session memory measurement, broad browser/device compatibility, comprehensive accessibility review, subjective audio assessment, and sustained human combat/balance testing remain production work.
-
-## Defects resolved during this pass
-
-Verification found and resolved lost mouse taps between frames, stale projection data on resize, a reserved GLSL identifier, excessive actor material draws, safe centers missing from annular danger markers, path-following stalls, attacks through blocked sight lines, cooldown input suppressing an available basic attack, malformed-save coercion, duplicate ground-item IDs, unbounded ground rewards, and drops spawning inside an obstacle's pickup exclusion area.
-
-The quality standard is to expose and fix concrete problems, retain regression evidence, and keep the current build's claims proportionate to what has actually been observed.
+The active production-opening milestone still requires agreed visual-reference review, sustained representative-player onboarding/combat/balance testing, target-GPU profiling, long-session memory assessment, broad browser/device checks, and comprehensive accessibility review. Software-rendered screenshots and passing tests support the engineering and presentation review; they do not establish a 60 fps result on player hardware.

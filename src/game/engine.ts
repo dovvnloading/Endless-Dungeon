@@ -1,11 +1,12 @@
 import { angleDifference, clamp, distance, Random, TAU } from '../core/math';
 import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkable } from '../core/navigation';
-import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, RARITY_COLORS, TALENTS } from './content';
-import { createPlayer, deriveStats, rollItem, salvageValue, xpRequired } from './progression';
+import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
+import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
-import { createWorld } from './world';
+import { createWorld, regionAt } from './world';
+import { getFlaskRefillPrompt, getInteraction } from './interaction';
 
 const STEP = 1 / 60;
 const ENEMY_BASE = {
@@ -39,6 +40,9 @@ export class GameEngine {
   private moveTarget: Vec2 | null = null;
   private dodgeVector: Vec2 = { x: 0, z: -1 };
   private pendingCleave: { delay: number; angle: number } | null = null;
+  private echoes: { x: number; z: number; delay: number; radius: number; damage: number }[] = [];
+  private trailPatches = 0;
+  private trailDistance = 0;
   private interactHeld = false;
   private lastToast = new Map<string, number>();
   private latched: InputFrame = { ...EMPTY_INPUT };
@@ -56,6 +60,7 @@ export class GameEngine {
       objective: { seals: 0, totalSeals: 3, bossAwake: false, bossDefeated: false },
       stats: { kills: 0, damageDealt: 0, damageTaken: 0, itemsFound: 0, sealsBound: 0, elapsed: 0, deaths: 0, chaptersCleared: 0 },
       checkpoint: { ...world.spawn }, journal: [],
+      discovery: { currentRegionId: '', visitedRegionIds: [], memoryIds: [], cacheIds: [] },
     };
   }
 
@@ -72,6 +77,7 @@ export class GameEngine {
     this.pendingActions = [];
     this.charges.clear(); this.navigation.clear(); this.alerted.clear();
     this.playerPath = []; this.playerStuckTime = 0; this.moveTarget = null; this.pendingCleave = null;
+    this.echoes = []; this.trailPatches = 0; this.trailDistance = 0;
     this.interactHeld = false; this.latched = { ...EMPTY_INPUT }; this.lastToast.clear();
     this.events = [];
   }
@@ -85,6 +91,7 @@ export class GameEngine {
     state.enemies = []; state.projectiles = []; state.effects = []; state.loot = [];
     state.objective = { seals: 0, totalSeals: 3, bossAwake: false, bossDefeated: false };
     state.checkpoint = { ...state.world.spawn };
+    state.discovery.currentRegionId = '';
     Object.assign(state.player, state.world.spawn);
     state.player.angle = Math.PI;
     state.player.hp = state.player.maxHp; state.player.mana = state.player.maxMana;
@@ -97,20 +104,22 @@ export class GameEngine {
         const angle = i / encounter.count * TAU + this.random.range(-0.3, 0.3);
         const spread = encounter.count === 1 ? 0 : this.random.range(0.8, 2.2);
         const point = nearestWalkable(state.world, { x: encounter.x + Math.sin(angle) * spread, z: encounter.z + Math.cos(angle) * spread }, ENEMY_BASE[encounter.kind].radius);
-        if (point) state.enemies.push(this.createEnemy(encounter.kind, point, encounter.elite ?? false));
+        if (point) state.enemies.push(this.createEnemy(encounter.kind, point, encounter.elite ?? false, undefined, encounter.id));
       }
     }
     this.emit({ type: 'chapter', text: CHAPTERS[chapter]!.title, kind: String(chapter) });
+    this.updateDiscovery();
     this.emit({ type: 'save' });
   }
 
-  private createEnemy(kind: EnemyKind, point: Vec2, elite = false, id = this.nextId++): Enemy {
+  private createEnemy(kind: EnemyKind, point: Vec2, elite = false, id = this.nextId++, encounterId?: string): Enemy {
     const base = ENEMY_BASE[kind];
     const scale = 1 + this.state.chapter * 0.28;
     const hp = Math.round(base.hp * (kind === 'boss' ? 1 + this.state.chapter * 0.65 : scale) * (elite && kind !== 'boss' ? 1.65 : 1));
     return {
       id, kind, ...point, spawnX: point.x, spawnZ: point.z, angle: Math.PI,
-      name: kind === 'boss' ? CHAPTERS[this.state.chapter]!.bossName : `${elite ? 'Exalted ' : ''}${base.name}`,
+      name: kind === 'boss' ? CHAPTERS[this.state.chapter]!.bossName : this.state.world.encounters.find(encounter => encounter.id === encounterId)?.name ?? `${elite ? 'Exalted ' : ''}${base.name}`,
+      ...(encounterId ? { encounterId } : {}),
       elite, boss: kind === 'boss', hp, maxHp: hp, radius: base.radius,
       damage: base.damage * (1 + this.state.chapter * 0.16) * (elite ? 1.2 : 1),
       speed: base.speed * (1 + this.state.chapter * 0.018), cooldown: 0.5 + this.random.next() * 0.65,
@@ -164,6 +173,7 @@ export class GameEngine {
 
     if (distance(player.x, player.z, input.aimX, input.aimZ) > 0.1 && player.dodgeTimer <= 0) player.angle = Math.atan2(input.aimX - player.x, input.aimZ - player.z);
     this.movePlayer(dt, input);
+    this.updateDiscovery();
     if (input.potion) this.usePotion();
     if (player.dodgeTimer <= 0) {
       if (input.dodge && player.cooldowns.dodge <= 0) this.dodge(input);
@@ -179,6 +189,14 @@ export class GameEngine {
       this.pendingCleave.delay -= dt;
       if (this.pendingCleave.delay <= 0) { const angle = this.pendingCleave.angle; this.pendingCleave = null; this.resolveCleave(angle); }
     }
+    for (const echo of this.echoes) {
+      echo.delay -= dt;
+      if (echo.delay <= 0) {
+        this.novaBurst(echo, echo.radius, echo.damage, 0.35);
+        this.emit({ type: 'relic', kind: 'nova-echo', x: echo.x, z: echo.z, text: 'The first flame answers.' });
+      }
+    }
+    this.echoes = this.echoes.filter(echo => echo.delay > 0);
     this.updatePending(dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
@@ -194,13 +212,15 @@ export class GameEngine {
     let x = input.moveX; let z = input.moveZ;
     if (Math.hypot(x, z) > 0.05) { this.playerPath = []; this.moveTarget = null; }
     else if (input.moveTarget && (!this.moveTarget || distance(input.moveTarget.x, input.moveTarget.z, this.moveTarget.x, this.moveTarget.z) > 0.4)) {
-      this.moveTarget = { ...input.moveTarget };
+      this.moveTarget = { x: input.moveTarget.x, z: input.moveTarget.z };
       this.playerPath = findPath(this.state.world, player, input.moveTarget, player.radius);
     }
     if (player.dodgeTimer > 0) {
       player.dodgeTimer = Math.max(0, player.dodgeTimer - dt);
       const point = moveWithCollision(this.state.world, player, this.dodgeVector.x * 16 * dt, this.dodgeVector.z * 16 * dt, player.radius);
+      this.trailDistance += distance(player.x, player.z, point.x, point.z);
       player.x = point.x; player.z = point.z;
+      if (this.trailPatches > 0 && this.trailDistance >= 0.9) { this.leaveEmberTrail(); this.trailDistance -= 0.9; }
       return;
     }
     if (Math.hypot(x, z) <= 0.05 && this.playerPath.length) {
@@ -229,6 +249,7 @@ export class GameEngine {
     if (player.cooldowns.attack > 0 || player.attackTimer > 0.27) return;
     player.cooldowns.attack = 0.48;
     player.attackTimer = 0.44;
+    player.lastAction = 'attack';
     this.pendingCleave = { delay: 0.12, angle: player.angle };
     this.emit({ type: 'cast', kind: 'attack', x: player.x, z: player.z });
   }
@@ -251,8 +272,11 @@ export class GameEngine {
     const player = this.state.player;
     if (player.cooldowns.lance > 0 || player.mana < 15) return;
     player.mana -= 15; player.cooldowns.lance = 1.05; player.attackTimer = 0.25;
+    player.lastAction = 'lance';
     const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12);
-    this.spawnProjectile(player, player.angle, 20, damage, false, 'ember', 3);
+    const chained = hasRelicPower(player, 'lance-chain');
+    const projectile = this.spawnProjectile(player, player.angle, 20, damage, false, 'ember', chained ? 4 : 3);
+    projectile.bouncesRemaining = chained ? 1 : 0;
     this.emit({ type: 'cast', kind: 'lance', x: player.x, z: player.z });
   }
 
@@ -260,34 +284,49 @@ export class GameEngine {
     const player = this.state.player;
     if (player.cooldowns.nova > 0 || player.mana < 28) return;
     player.mana -= 28; player.cooldowns.nova = 6.8; player.attackTimer = 0.36;
+    player.lastAction = 'nova';
     const rank = player.talents.conflagration ?? 0;
     const radius = 4.2 + rank * 0.25;
     const damage = player.damage * 1.8 * (1 + rank * 0.12);
-    this.effect('nova', player, radius, 0.65, 0xffbd73);
-    for (const enemy of this.state.enemies) {
-      if (enemy.hp <= 0 || distance(player.x, player.z, enemy.x, enemy.z) > radius + enemy.radius || !hasLineOfSight(this.state.world, player, enemy, 0.1)) continue;
-      this.damageEnemy(enemy, damage, 'nova');
-      if (!enemy.boss) enemy.stun = 0.85;
-    }
+    this.novaBurst(player, radius, damage, 0.85);
+    if (hasRelicPower(player, 'nova-echo')) this.echoes.push({ x: player.x, z: player.z, delay: 0.7, radius: radius * 0.8, damage: damage * 0.5 });
     this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
+  }
+
+  private novaBurst(point: Vec2, radius: number, damage: number, stun: number): void {
+    this.effect('nova', point, radius, 0.65, 0xffbd73);
+    for (const enemy of this.state.enemies) {
+      if (enemy.hp <= 0 || distance(point.x, point.z, enemy.x, enemy.z) > radius + enemy.radius || !hasLineOfSight(this.state.world, point, enemy, 0.1)) continue;
+      this.damageEnemy(enemy, damage, 'nova');
+      if (!enemy.boss) enemy.stun = stun;
+    }
   }
 
   private dodge(input: InputFrame): void {
     const player = this.state.player;
     if (player.cooldowns.dodge > 0) return;
+    this.trailPatches = 0; this.trailDistance = 0;
     const movement = Math.hypot(input.moveX, input.moveZ);
     this.dodgeVector = movement > 0.1 ? { x: input.moveX / movement, z: input.moveZ / movement } : { x: Math.sin(player.angle), z: Math.cos(player.angle) };
     player.dodgeTimer = 0.32; player.invulnerable = 0.28;
+    player.lastAction = 'dodge';
     player.cooldowns.dodge = 1.55 * (1 - (player.talents.afterimage ?? 0) * 0.1);
     player.attackTimer = 0; this.pendingCleave = null;
     this.effect('dodge', player, 0.8, 0.4, 0xb6c9cd);
+    if (hasRelicPower(player, 'ember-trail')) { this.trailPatches = 6; this.leaveEmberTrail(); this.emit({ type: 'relic', kind: 'ember-trail', x: player.x, z: player.z }); }
     this.emit({ type: 'cast', kind: 'dodge', x: player.x, z: player.z });
+  }
+
+  private leaveEmberTrail(): void {
+    this.trailPatches--;
+    this.effect('hazard', this.state.player, 0.85, 1.6, 0xffb05a, { damage: this.state.player.damage * 0.2, interval: 0.5, sourceId: 0 });
   }
 
   private usePotion(): void {
     const player = this.state.player;
     if (player.cooldowns.potion > 0 || player.potions <= 0 || player.hp >= player.maxHp) return;
     player.potions--; player.cooldowns.potion = 3;
+    player.lastAction = 'potion';
     player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.6);
     this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
     this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z });
@@ -303,21 +342,23 @@ export class GameEngine {
     return effect;
   }
 
-  private markDanger(enemy: Enemy, point: Vec2, radius: number, delay: number, damage: number, linger = 0, innerRadius = 0): void {
+  private markDanger(enemy: Enemy, point: Vec2, radius: number, delay: number, damage: number, linger = 0, innerRadius = 0, shape: { angle?: number; arc?: number } = {}): void {
     const duration = delay + Math.max(0.35, linger);
     this.effect('telegraph', point, radius, duration, CHAPTERS[this.state.chapter]!.palette.emissive, {
       delay, damage, sourceId: enemy.id, hostile: true, interval: linger > 0 ? 0.75 : 0,
-      innerRadius, angle: enemy.angle,
+      innerRadius, angle: enemy.angle, ...shape,
     });
   }
 
-  private spawnProjectile(source: Player | Enemy, angle: number, speed: number, damage: number, hostile: boolean, kind: Projectile['kind'], pierce = 1): void {
-    this.state.projectiles.push({
+  private spawnProjectile(source: Player | Enemy, angle: number, speed: number, damage: number, hostile: boolean, kind: Projectile['kind'], pierce = 1): Projectile {
+    const projectile: Projectile = {
       id: this.nextId++, kind, x: source.x + Math.sin(angle) * (source.radius + 0.2), z: source.z + Math.cos(angle) * (source.radius + 0.2),
       vx: Math.sin(angle) * speed, vz: Math.cos(angle) * speed, radius: hostile ? 0.28 : 0.22,
       life: hostile ? 4 : 1.7, damage, hostile, sourceId: source.id, pierce, hitIds: [],
       color: hostile ? CHAPTERS[this.state.chapter]!.palette.emissive : 0xffb967,
-    });
+    };
+    this.state.projectiles.push(projectile);
+    return projectile;
   }
 
   private updateEnemies(dt: number): void {
@@ -479,8 +520,22 @@ export class GameEngine {
     };
     switch (this.state.chapter) {
       case 0:
-        if (pattern % 2 === 0) this.markDanger(enemy, enemy, 5.7, 1.2, enemy.damage * 1.15, 0, 2.6);
-        else { this.markDanger(enemy, enemy, 3.2, 0.95, enemy.damage * 1.2); if (harder) fan(3, 0.8, 1.35); }
+        // Veyr teaches three spatial answers: move inward, cross his flank, then leave marked ground.
+        if (pattern % 3 === 0) {
+          this.markDanger(enemy, enemy, 5.7, 1.15, enemy.damage * 1.1, 0, 2.6);
+          this.markDanger(enemy, enemy, 8.4, 1.75, enemy.damage * 0.95, 0, 6.1);
+          enemy.cooldown = 3.4;
+          this.emit({ type: 'cast', kind: 'bell-toll', x: enemy.x, z: enemy.z });
+        } else if (pattern % 3 === 1) {
+          this.markDanger(enemy, enemy, 4.5, 0.95, enemy.damage * 1.15, 0, 0, { angle: enemy.angle, arc: Math.PI * 0.8 });
+          this.markDanger(enemy, enemy, 4.5, 1.55, enemy.damage, 0, 0, { angle: enemy.angle + Math.PI, arc: Math.PI * 0.8 });
+          enemy.cooldown = 3.1;
+        } else {
+          const strikes = [{ x: player.x, z: player.z }, { x: player.x - 2.7, z: player.z + 1.2 }, { x: player.x + 2.7, z: player.z - 1.2 }];
+          strikes.forEach((point, index) => this.markDanger(enemy, point, 1.8, 0.9 + index * 0.4, enemy.damage * 0.9));
+          if (harder) this.markDanger(enemy, enemy, 8.6, 2.05, enemy.damage * 0.9, 0, 6.2);
+          enemy.cooldown = 3.5;
+        }
         break;
       case 1:
         pools(harder ? 3 : 2, 2.15, 2.4);
@@ -543,6 +598,20 @@ export class GameEngine {
             this.effect('impact', projectile, 0.7, 0.32, projectile.color);
             projectile.pierce--;
             if (projectile.pierce <= 0) { projectile.life = 0; break; }
+            if ((projectile.bouncesRemaining ?? 0) > 0) {
+              projectile.bouncesRemaining = 0;
+              const next = this.state.enemies.filter(candidate => candidate.hp > 0 && !projectile.hitIds.includes(candidate.id)
+                && distance(projectile.x, projectile.z, candidate.x, candidate.z) <= 6
+                && hasLineOfSight(this.state.world, projectile, candidate, 0.12))
+                .sort((a, b) => distance(projectile.x, projectile.z, a.x, a.z) - distance(projectile.x, projectile.z, b.x, b.z))[0];
+              if (next) {
+                const angle = Math.atan2(next.x - projectile.x, next.z - projectile.z);
+                const speed = Math.hypot(projectile.vx, projectile.vz);
+                projectile.vx = Math.sin(angle) * speed; projectile.vz = Math.cos(angle) * speed;
+                projectile.damage *= 0.75;
+                this.emit({ type: 'relic', kind: 'lance-chain', x: projectile.x, z: projectile.z });
+              }
+            }
           }
         }
       }
@@ -552,22 +621,35 @@ export class GameEngine {
   private updateEffects(dt: number): void {
     for (const effect of this.state.effects) {
       effect.remaining -= dt;
-      if (!effect.hostile || effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
+      if (effect.remaining <= 0) continue;
+      if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
       if (effect.delay > 0) {
-        const source = this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0);
-        if (!source || source.stun > 0.3) { effect.remaining = 0; continue; }
+        const source = effect.hostile ? this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0) : null;
+        if (effect.hostile && (!source || source.stun > 0.3)) { effect.remaining = 0; continue; }
         effect.delay = Math.max(0, effect.delay - dt);
         if (effect.delay > 0) continue;
         effect.kind = effect.interval > 0 ? 'hazard' : 'shockwave';
-        source.attackTimer = 0.35;
+        if (source) source.attackTimer = 0.35;
       }
       effect.pulse -= dt;
       if (effect.triggered && (effect.interval <= 0 || effect.pulse > 0)) continue;
       effect.triggered = true; effect.pulse = effect.interval;
-      const player = this.state.player;
-      const d = distance(player.x, player.z, effect.x, effect.z);
-      if (d <= effect.radius + player.radius && d >= Math.max(0, effect.innerRadius - player.radius)) this.damagePlayer(effect.damage, effect.kind);
+      if (effect.hostile) {
+        if (this.inEffect(effect, this.state.player, this.state.player.radius)) this.damagePlayer(effect.damage, effect.kind);
+      } else {
+        for (const enemy of this.state.enemies) if (enemy.hp > 0 && this.inEffect(effect, enemy, enemy.radius)) this.damageEnemy(enemy, effect.damage, 'ember-trail');
+      }
     }
+  }
+
+  private inEffect(effect: AreaEffect, point: Vec2, radius: number): boolean {
+    const d = distance(point.x, point.z, effect.x, effect.z);
+    if (d > effect.radius + radius || d < Math.max(0, effect.innerRadius - radius)) return false;
+    if (effect.arc < TAU - 0.01 && d > radius) {
+      const angle = Math.atan2(point.x - effect.x, point.z - effect.z);
+      if (Math.abs(angleDifference(angle, effect.angle)) > effect.arc / 2 + Math.asin(Math.min(1, radius / d))) return false;
+    }
+    return hasLineOfSight(this.state.world, effect, point, 0.1);
   }
 
   private damageEnemy(enemy: Enemy, raw: number, kind: string): void {
@@ -676,24 +758,49 @@ export class GameEngine {
 
   private interact(): void {
     const state = this.state; const player = state.player;
-    if (distance(player.x, player.z, state.world.exit.x, state.world.exit.z) <= 3) {
-      if (!state.world.exit.active) { this.toast('The descent is sealed. Defeat the keeper of this chapter.', 'sealed-exit'); return; }
+    const prompt = getInteraction(state);
+    if (!prompt) { this.collectLoot(3); return; }
+    if (!prompt.canUse) { this.toast(prompt.reason ?? 'This cannot be used yet.', `interaction-${prompt.id}`); return; }
+    if (prompt.kind === 'memory' || prompt.kind === 'cache') {
+      const object = state.world.interactables.find(entry => entry.id === prompt.id)!;
+      if (object.used) return;
+      if (object.kind === 'memory') {
+        const memory = MEMORIES.find(entry => entry.id === object.memoryId)!;
+        if (!state.discovery.memoryIds.includes(memory.id)) state.discovery.memoryIds.push(memory.id);
+        object.used = true;
+        this.effect('seal', object, 1.3, 0.8, 0xa7cfd3);
+        this.emit({ type: 'memory', kind: memory.id, text: memory.title, x: object.x, z: object.z });
+      } else {
+        const id = this.nextId++;
+        const item = object.reward.power
+          ? createRelic(this.random, state.chapter, player.level, `cache-${state.seed}-${id}`, object.reward.power)
+          : rollItem(this.random, state.chapter, player.level, `cache-${state.seed}-${id}`, true);
+        player.inventory.push(item); state.stats.itemsFound++;
+        if (!player.equipment[item.slot]) { player.equipment[item.slot] = item; deriveStats(player); }
+        player.gold = Math.min(10_000_000, player.gold + object.reward.gold);
+        object.used = true;
+        if (!state.discovery.cacheIds.includes(object.id)) state.discovery.cacheIds.push(object.id);
+        this.effect('seal', object, 2, 1, 0xf4c87d);
+        this.emit({ type: 'cache', kind: object.id, text: `${item.name} · +${object.reward.gold} gold`, amount: object.reward.gold, x: object.x, z: object.z });
+        this.emit({ type: 'pickup', kind: 'item', text: item.name, color: RARITY_COLORS[item.rarity], x: object.x, z: object.z });
+      }
+      this.emit({ type: 'save' });
+      return;
+    }
+    if (prompt.kind === 'exit') {
       state.stats.chaptersCleared = Math.max(state.stats.chaptersCleared, state.chapter + 1);
       state.phase = state.chapter === 6 ? 'victory' : 'chapter-complete';
-      state.projectiles = []; state.effects = []; this.pendingActions = []; this.playerPath = [];
+      state.projectiles = []; state.effects = []; this.pendingActions = []; this.playerPath = []; this.echoes = [];
       this.emit({ type: 'chapter', text: state.phase === 'victory' ? 'The city is free to rest.' : 'Ember Seal recovered', kind: 'complete' });
       this.emit({ type: 'save' });
       return;
     }
-    const shrine = state.world.shrines.find(entry => distance(entry.x, entry.z, player.x, player.z) <= 3);
+    const shrine = state.world.shrines.find(entry => entry.id === prompt.id);
     if (shrine) {
       if (shrine.activated) {
         if (player.potions < player.maxPotions) this.refillFlasks();
         else this.toast('Ward bound. Your checkpoint is safe.', 'bound-ward');
         return;
-      }
-      if (state.enemies.some(enemy => enemy.hp > 0 && distance(enemy.x, enemy.z, shrine.x, shrine.z) < 7)) {
-        this.toast('The ward is guarded. Clear the enemies around it.', 'guarded-ward'); return;
       }
       shrine.activated = true; state.objective.seals++; state.stats.sealsBound++;
       state.checkpoint = { x: shrine.x, z: shrine.z };
@@ -714,6 +821,17 @@ export class GameEngine {
       return;
     }
     this.collectLoot(3);
+  }
+
+  private updateDiscovery(): void {
+    const region = regionAt(this.state.world, this.state.player);
+    if (!region || region.id === this.state.discovery.currentRegionId) return;
+    this.state.discovery.currentRegionId = region.id;
+    if (!this.state.discovery.visitedRegionIds.includes(region.id)) {
+      this.state.discovery.visitedRegionIds.push(region.id);
+      this.emit({ type: 'region', kind: region.id, text: region.name, x: region.x, z: region.z });
+      this.emit({ type: 'save' });
+    }
   }
 
   advanceChapter(): boolean {
@@ -738,6 +856,7 @@ export class GameEngine {
       enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.mode = 'idle';
     }
     this.toast('Returned to the last bound ward. Your progress is intact.', 'checkpoint');
+    this.updateDiscovery();
     this.emit({ type: 'save' });
   }
 
@@ -757,10 +876,19 @@ export class GameEngine {
     if (Object.values(player.equipment).some(item => item?.id === id)) return false;
     const index = player.inventory.findIndex(item => item.id === id);
     const item = player.inventory[index];
-    if (index < 0 || !item) return false;
+    if (index < 0 || !item || item.locked) return false;
     const value = salvageValue(item);
     player.inventory.splice(index, 1); player.gold = Math.min(10_000_000, player.gold + value);
     this.emit({ type: 'toast', text: `Salvaged ${item.name} · +${value} gold` });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  toggleItemLock(id: string): boolean {
+    const item = this.state.player.inventory.find(entry => entry.id === id);
+    if (!item) return false;
+    item.locked = !item.locked;
+    this.emit({ type: 'toast', text: `${item.name} ${item.locked ? 'protected from salvage' : 'unlocked'}` });
     this.emit({ type: 'save' });
     return true;
   }
@@ -781,10 +909,9 @@ export class GameEngine {
 
   refillFlasks(): boolean {
     const state = this.state; const player = state.player;
-    if (!state.world.shrines.some(shrine => shrine.activated && distance(shrine.x, shrine.z, player.x, player.z) <= 3)) { this.toast('Return to a bound ward to replenish your flasks.', 'refill-location'); return false; }
-    if (state.enemies.some(enemy => enemy.hp > 0 && distance(enemy.x, enemy.z, player.x, player.z) < 8)) { this.toast('Clear nearby enemies before replenishing your flasks.', 'refill-danger'); return false; }
-    if (player.potions >= player.maxPotions) { this.toast('Your flasks are already full.', 'refill-full'); return false; }
-    if (player.gold < FLASK_REFILL_COST) { this.toast(`Replenishing flasks costs ${FLASK_REFILL_COST} gold.`, 'refill-cost'); return false; }
+    const prompt = getFlaskRefillPrompt(state);
+    if (!prompt) { this.toast('Return to a bound ward to replenish your flasks.', 'refill-location'); return false; }
+    if (!prompt.canUse) { this.toast(prompt.reason ?? 'Your flasks cannot be replenished here.', 'refill-blocked'); return false; }
     player.gold -= FLASK_REFILL_COST; player.potions = player.maxPotions;
     this.emit({ type: 'toast', text: `Flasks replenished · −${FLASK_REFILL_COST} gold` });
     this.emit({ type: 'save' });
@@ -797,15 +924,39 @@ export class GameEngine {
     const saved = decodeSave(serialized);
     if (!saved || saved.player.xp >= xpRequired(saved.player.level)) return false;
     const world = createWorld(saved.chapter, saved.seed);
+    if (saved.migratedFrom === 1 && saved.chapter === 0 && saved.activatedShrines.length === 0) {
+      if (distance(saved.checkpoint.x, saved.checkpoint.z, 0, 25) >= 0.1) return false;
+      saved.checkpoint = { ...world.spawn };
+    }
     const checkpoint = saved.activatedShrines.length ? world.shrines.filter(shrine => saved.activatedShrines.includes(shrine.id)) : [world.spawn];
     if (!checkpoint.some(point => distance(point.x, point.z, saved.checkpoint.x, saved.checkpoint.z) < 0.1) || !isWalkable(world, saved.checkpoint.x, saved.checkpoint.z)) return false;
+    if (saved.migratedFrom === 1) {
+      // Added physical discoveries may occupy a legacy spawn/drop. Move only to nearby valid floor.
+      for (const enemy of saved.enemies) {
+        const point = nearestWalkable(world, enemy, ENEMY_BASE[enemy.kind].radius, 2);
+        if (!point) return false;
+        enemy.x = point.x; enemy.z = point.z;
+        const encounter = world.encounters.filter(entry => entry.kind === enemy.kind && distance(entry.x, entry.z, enemy.x, enemy.z) <= 4)
+          .sort((a, b) => distance(a.x, a.z, enemy.x, enemy.z) - distance(b.x, b.z, enemy.x, enemy.z))[0];
+        if (encounter?.id) enemy.encounterId = encounter.id;
+      }
+      for (const drop of saved.loot) {
+        const point = nearestWalkable(world, drop, 0.18, 2);
+        if (!point) return false;
+        drop.x = point.x; drop.z = point.z;
+      }
+    }
     if (!saved.enemies.every(enemy => isWalkable(world, enemy.x, enemy.z, ENEMY_BASE[enemy.kind].radius))) return false;
+    if (!saved.loot.every(drop => isWalkable(world, drop.x, drop.z, 0.12))) return false;
     const candidate = this.makeState(saved.seed);
     candidate.chapter = saved.chapter; candidate.world = world; candidate.phase = saved.phase;
     candidate.time = saved.time; candidate.stats = { ...saved.stats }; candidate.checkpoint = { ...saved.checkpoint };
     candidate.objective = { seals: saved.activatedShrines.length, totalSeals: 3, bossAwake: saved.bossAwake, bossDefeated: saved.bossDefeated };
     candidate.world.exit.active = saved.bossDefeated;
+    candidate.discovery = structuredClone(saved.discovery);
+    candidate.discovery.currentRegionId = '';
     for (const shrine of world.shrines) shrine.activated = saved.activatedShrines.includes(shrine.id);
+    for (const object of world.interactables) object.used = object.kind === 'memory' ? candidate.discovery.memoryIds.includes(object.memoryId) : candidate.discovery.cacheIds.includes(object.id);
     const player = candidate.player;
     player.level = saved.player.level; player.xp = saved.player.xp; player.gold = saved.player.gold;
     player.potions = Math.max(2, saved.player.potions); player.talentPoints = saved.player.talentPoints;
@@ -818,13 +969,28 @@ export class GameEngine {
     this.state = candidate;
     this.nextId = saved.nextId;
     this.random = new Random(saved.rngState);
-    candidate.enemies = saved.enemies.map(enemy => this.createEnemy(enemy.kind, { x: enemy.x, z: enemy.z }, enemy.elite, enemy.id));
+    candidate.enemies = saved.enemies.map(enemy => this.createEnemy(enemy.kind, { x: enemy.x, z: enemy.z }, enemy.elite, enemy.id, enemy.encounterId));
     // Restored encounters receive fresh, fair windups without consuming the saved future random stream.
     for (const enemy of candidate.enemies) enemy.cooldown = 1.5;
     this.random.state = saved.rngState;
     candidate.loot = structuredClone(saved.loot);
+    if (saved.migratedFrom === 1 && saved.phase === 'playing') {
+      // New optional reliquaries get their authored guardians once. Cleared legacy encounters stay cleared.
+      const optionalGuards = new Set(world.interactables.flatMap(object => object.kind === 'cache' ? object.guardEncounterIds : []));
+      for (const encounter of world.encounters) {
+        if (!encounter.id || !optionalGuards.has(encounter.id)) continue;
+        const existing = candidate.enemies.filter(enemy => enemy.encounterId === encounter.id).length;
+        for (let index = existing; index < encounter.count; index++) {
+          const angle = index / encounter.count * TAU;
+          const point = nearestWalkable(world, { x: encounter.x + Math.sin(angle) * (encounter.count > 1 ? 1.2 : 0), z: encounter.z + Math.cos(angle) * (encounter.count > 1 ? 1.2 : 0) }, ENEMY_BASE[encounter.kind].radius);
+          if (point) candidate.enemies.push(this.createEnemy(encounter.kind, point, encounter.elite ?? false, undefined, encounter.id));
+        }
+      }
+    }
+    this.updateDiscovery();
     this.emit({ type: 'chapter', text: CHAPTERS[saved.chapter]!.title, kind: 'continue' });
-    this.toast('Journey restored at your last bound ward.', 'loaded');
+    this.toast(saved.migratedFrom === 1 ? 'Your earlier journey has been preserved and updated. New memories await.' : 'Journey restored at your last bound ward.', 'loaded');
+    if (saved.migratedFrom === 1) this.emit({ type: 'save', kind: 'migration' });
     return true;
   }
 

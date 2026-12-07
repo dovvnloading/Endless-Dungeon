@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "seed": 84021,
+  "chapter": 0,
+  "rngState": 2583791598,
+  "nextId": 20,
+  "phase": "playing",
+  "player": {
+    "level": 1,
+    "xp": 0,
+    "gold": 0,
+    "potions": 4,
+    "talentPoints": 0,
+    "inventory": [
+      {
+        "id": "warden-blade",
+        "name": "Ashwarden’s Oath",
+        "slot": "weapon",
+        "rarity": "common",
+        "level": 1,
+        "description": "A service blade, worn smooth by generations of keepers.",
+        "stats": {
+          "damage": 6
+        }
+      }
+    ],
+    "equipment": {
+      "weapon": "warden-blade",
+      "armor": null,
+      "relic": null
+    },
+    "talents": {}
+  },
+  "enemies": [
+    {
+      "id": 1,
+      "kind": "husk",
+      "elite": false,
+      "x": 0.2663051509300239,
+      "z": 15.821356520092422
+    },
+    {
+      "id": 2,
+      "kind": "husk",
+      "elite": false,
+      "x": 1.6097477948513874,
+      "z": 13.297202689420871
+    },
+    {
+      "id": 3,
+      "kind": "husk",
+      "elite": false,
+      "x": -1.9035435249292254,
+      "z": 13.42240574368911
+    },
+    {
+      "id": 4,
+      "kind": "husk",
+      "elite": false,
+      "x": 0.32151700604531774,
+      "z": 5.104879650859132
+    },
+    {
+      "id": 5,
+      "kind": "husk",
+      "elite": false,
+      "x": 1.0334454240485296,
+      "z": 3.5009112836626146
+    },
+    {
+      "id": 6,
+      "kind": "husk",
+      "elite": false,
+      "x": -1.224604977620238,
+      "z": 3.1018869953312445
+    },
+    {
+      "id": 7,
+      "kind": "husk",
+      "elite": false,
+      "x": -18.057743683601974,
+      "z": -3.442102162608399
+    },
+    {
+      "id": 8,
+      "kind": "husk",
+      "elite": false,
+      "x": -17.250297991208235,
+      "z": -4.944634012079713
+    },
+    {
+      "id": 9,
+      "kind": "husk",
+      "elite": false,
+      "x": -19.65480913683121,
+      "z": -4.939832226739339
+    },
+    {
+      "id": 10,
+      "kind": "husk",
+      "elite": false,
+      "x": -16.2,
+      "z": -9
+    },
+    {
+      "id": 11,
+      "kind": "stalker",
+      "elite": false,
+      "x": 17.962095505531614,
+      "z": -3.2153646985448274
+    },
+    {
+      "id": 12,
+      "kind": "stalker",
+      "elite": false,
+      "x": 19.352021571123153,
+      "z": -4.8868114951764685
+    },
+    {
+      "id": 13,
+      "kind": "stalker",
+      "elite": false,
+      "x": 17.094555235201234,
+      "z": -4.7567926866817745
+    },
+    {
+      "id": 14,
+      "kind": "acolyte",
+      "elite": false,
+      "x": 16.2,
+      "z": -9
+    },
+    {
+      "id": 15,
+      "kind": "husk",
+      "elite": false,
+      "x": -0.41946353803695563,
+      "z": -12.919355247798421
+    },
+    {
+      "id": 16,
+      "kind": "husk",
+      "elite": false,
+      "x": 1.2419624258953976,
+      "z": -14.785491995308691
+    },
+    {
+      "id": 17,
+      "kind": "husk",
+      "elite": false,
+      "x": -1.8601042536090058,
+      "z": -15.169125570250264
+    },
+    {
+      "id": 18,
+      "kind": "acolyte",
+      "elite": false,
+      "x": 1.8,
+      "z": -19
+    },
+    {
+      "id": 19,
+      "kind": "brute",
+      "elite": true,
+      "x": -2,
+      "z": -17
+    }
+  ],
+  "activatedShrines": [],
+  "bossAwake": false,
+  "bossDefeated": false,
+  "checkpoint": {
+    "x": 0,
+    "z": 25
+  },
+  "stats": {
+    "kills": 0,
+    "damageDealt": 0,
+    "damageTaken": 0,
+    "itemsFound": 0,
+    "sealsBound": 0,
+    "elapsed": 0,
+    "deaths": 0,
+    "chaptersCleared": 0
+  },
+  "time": 0,
+  "loot": []
+}

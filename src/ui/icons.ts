@@ -2,7 +2,8 @@ export type IconName =
   | 'sword' | 'lance' | 'nova' | 'dodge' | 'flask' | 'bag' | 'sigil'
   | 'book' | 'settings' | 'arrow' | 'close' | 'sound' | 'check' | 'lock'
   | 'compass' | 'shield' | 'relic' | 'coin' | 'ash' | 'skull' | 'pause'
-  | 'spark' | 'chevron' | 'mouse' | 'keyboard' | 'salvage' | 'home';
+  | 'spark' | 'chevron' | 'mouse' | 'keyboard' | 'salvage' | 'home'
+  | 'unlock' | 'cache' | 'memory' | 'map' | 'flag' | 'back' | 'eye';
 
 const paths: Record<IconName, string> = {
   sword: '<path d="m5 3 4 1 10 10-5 5L4 9 5 3Z"/><path d="m12 19 7-7M17 17l4 4m-2-1 1-1M7 7l8 8"/>',
@@ -32,6 +33,13 @@ const paths: Record<IconName, string> = {
   keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 13h1m3 0h1m3 0h1m3 0h1M7 16h10"/>',
   salvage: '<path d="m4 20 12-12M14 3l7 7-3 3-7-7 3-3ZM3 17l4 4M3 3l5 5m8 8 5 5M3 7V3h4"/>',
   home: '<path d="m2 11 10-9 10 9M5 9v13h14V9M9 22v-8h6v8"/>',
+  unlock: '<path d="M5 11h14v10H5V11Zm3 0V7a4 4 0 0 1 7.5-2M12 15v3"/>',
+  cache: '<path d="m3 8 3-5h12l3 5v13H3V8Zm0 0h18M8 3v5m8-5v5M3 12h7m4 0h7M10 10h4v5h-4v-5Z"/>',
+  memory: '<path d="M5 3h11l3 3v15H5V3Zm11 0v4h3M8 9h7M8 12h7M8 15h4"/><path d="m14 17 2 1 2-1-2 4-2-4Z"/>',
+  map: '<path d="m2 5 6-3 8 3 6-3v17l-6 3-8-3-6 3V5Zm6-3v17m8-14v17"/><path d="m11 8 2 2-2 2"/>',
+  flag: '<path d="M5 22V3m0 0c5-4 9 4 15 0v11c-6 4-10-4-15 0"/>',
+  back: '<path d="M21 12H4m6-6-6 6 6 6"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
 };
 
 /** Original line-art icons, shared by the interface; no external image request. */

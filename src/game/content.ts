@@ -1,4 +1,4 @@
-import type { Chapter, Item, Skill, Talent } from './types';
+import type { Chapter, Item, MemoryDefinition, RelicPower, Skill, Talent } from './types';
 
 export const CHAPTERS: readonly Chapter[] = [
   {
@@ -37,7 +37,7 @@ export const CHAPTERS: readonly Chapter[] = [
     id: 4, numeral: 'V', title: 'The Viridian Wound', subtitle: 'Even stone can learn to hunger', biome: 'thorn',
     bossName: 'Mother of Thorns', bossTitle: 'The Garden That Remembers', accent: '#9cb872',
     description: 'Roots drink from the circuit and split its carefully buried walls.',
-    intro: 'A single seed survived the burial. It has spent centuries looking for daylight. The garden reaches for your warmth. Leave yourself a way out.',
+    intro: 'A single seed survived the burial. It has spent a century looking for daylight. The garden reaches for your warmth. Leave yourself a way out.',
     revelation: 'The fifth seal is tangled with living roots. Life found the circuit and the circuit began eating it. Preservation has become a wound.',
     palette: { stone: 0x5b6c55, secondary: 0x2d4231, fog: 0x111f17, light: 0xc4d9a7, emissive: 0x9bdb67 },
   },
@@ -87,9 +87,32 @@ export const STARTER_WEAPON: Item = {
 export const RARITY_COLORS = { common: '#c7c5ba', magic: '#7cb6d7', rare: '#e1bd6b', legendary: '#ed995b' } as const;
 export const INVENTORY_CAPACITY = 36;
 export const FLASK_REFILL_COST = 20;
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const MAX_GROUND_ITEMS = 96;
 export const MAX_GROUND_GOLD = 64;
 export const MAX_GROUND_FLASKS = 12;
 // One reserved item slot guarantees that the chapter boss can always leave its unique reward.
 export const MAX_LOOT_DROPS = MAX_GROUND_ITEMS + 1 + MAX_GROUND_GOLD + MAX_GROUND_FLASKS;
+
+export const RELIC_POWERS: readonly RelicPower[] = [
+  { id: 'nova-echo', name: 'Echo of the First Flame', skill: 'nova', description: 'Cinder Nova echoes at its original position after 0.7 seconds, dealing 50% of its damage in 80% of its radius. The echo costs no ember.' },
+  { id: 'lance-chain', name: 'The Bell’s Second Voice', skill: 'lance', description: 'Ember Lance can pierce four enemies. Its first impact redirects it once toward an unhit enemy within 6 meters; damage after the ricochet is reduced by 25%.' },
+  { id: 'ember-trail', name: 'Footsteps of the Furnace', skill: 'dodge', description: 'Ashstep leaves up to six short-lived ember patches along your path. Each burns enemies for 20% weapon damage every 0.5 seconds for 1.6 seconds.' },
+];
+
+export const MEMORIES: readonly MemoryDefinition[] = [
+  { id: 'c1-memory-hearth', chapter: 0, title: 'The Last Hearth', text: 'Keeper Mara left a cup beside the cold brazier. “If the bells answer, do not follow their sound. Follow the names we kept.” Beneath the cup: three wards, drawn in ash, and one name crossed out—Veyr.' },
+  { id: 'c1-memory-ilyra', chapter: 0, title: 'Ilyra’s Unfinished Vigil', text: 'Sister Ilyra refused to leave the reliquary when the lower chapels sank. Her final ledger contains no treasure: only names, one for every person denied a burial. The last page has room for one more.' },
+  { id: 'c2-memory-ink', chapter: 1, title: 'Ink That Would Not Dry', text: 'The archivists were ordered to erase the first failure. Every morning the same names returned beneath the new ink. The king replaced ink with water, and then replaced the archivists.' },
+  { id: 'c2-memory-boat', chapter: 1, title: 'The Paper Boat', text: 'A child folded a royal decree into a boat and set it on the archive flood. Someone has kept it afloat for a century. Its cargo is a single sentence: Mother, I remember.' },
+  { id: 'c3-memory-shift', chapter: 2, title: 'The Shift That Never Ended', text: 'The furnace roster promises one day of rest after seven days of labor. Under the final column, a worker added: “Tell my daughter I kept my promise. I came home in every spark.”' },
+  { id: 'c3-memory-hands', chapter: 2, title: 'Cold Hands', text: 'The Saint blessed every worker by name before the circuit closed. The workers believed the blessing would protect them from the fire. Their hands are still turning its wheels.' },
+  { id: 'c4-memory-chair', chapter: 3, title: 'An Empty Chair', text: 'A small chair waits outside a burial chamber. Its occupant wore the same hollow into the stone floor for sixty years, waiting for permission to say goodbye.' },
+  { id: 'c4-memory-regent', chapter: 3, title: 'The Regent’s Courtesy', text: '“No citizen shall be left alone,” reads the funerary law. The Regent obeyed so carefully that even a finger bone must be given a neighbor, a station, and a duty.' },
+  { id: 'c5-memory-seed', chapter: 4, title: 'One Seed', text: 'The gardener hid a seed in the mortar before the city folded. She did not know what would become of it. She only knew the king had forgotten that living things must be allowed to change.' },
+  { id: 'c5-memory-thirst', chapter: 4, title: 'The Garden’s Thirst', text: 'The roots followed warmth into the circuit. For a season, the sealed city smelled of spring. Then the furnaces learned to draw their strength from everything that grew.' },
+  { id: 'c6-memory-chart', chapter: 5, title: 'The False Firmament', text: 'The astronomer marked a star that never moved. Then another. Then every star. Her last chart is not a map of the sky. It is a diagram of the prison beneath it.' },
+  { id: 'c6-memory-sentinel', chapter: 5, title: 'A Watch Without Dawn', text: 'The Sentinel was ordered to hold its post until sunrise. The king buried the fortress where no sun could reach it. The oath has outlived the voice that spoke it.' },
+  { id: 'c7-memory-promise', chapter: 6, title: 'A Father’s Promise', text: 'Before the crown was hollow, its wearer buried a child. The first furnace was built beside that grave. Every law and every wound that followed began with a promise made there.' },
+  { id: 'c7-memory-silence', chapter: 6, title: 'Permission to Rest', text: 'The Choir’s voices do not agree on what they were. They agree on one thing now. They are tired. Beneath the endless prayer, the smallest voice asks the Ashwarden to turn out the lights.' },
+];

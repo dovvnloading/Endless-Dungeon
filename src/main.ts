@@ -18,12 +18,15 @@ function readStorage(key: string): string | null { try { return localStorage.get
 function writeStorage(key: string, value: string): boolean { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 
 function loadSettings(): Settings {
-  const defaults: Settings = { volume: 0.45, quality: 'high', reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
+  const defaults: Settings = { volume: 0.45, quality: 'high', reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, hudScale: 1, cameraShake: 1, cameraZoom: 1 };
   try {
     const value = JSON.parse(readStorage(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
     if (typeof value.volume === 'number' && Number.isFinite(value.volume)) defaults.volume = Math.min(1, Math.max(0, value.volume));
     if (['high', 'balanced', 'low'].includes(value.quality ?? '')) defaults.quality = value.quality!;
     if (typeof value.reducedMotion === 'boolean') defaults.reducedMotion = value.reducedMotion;
+    if (typeof value.hudScale === 'number' && Number.isFinite(value.hudScale)) defaults.hudScale = Math.min(1.2, Math.max(0.85, value.hudScale));
+    if (typeof value.cameraShake === 'number' && Number.isFinite(value.cameraShake)) defaults.cameraShake = Math.min(1, Math.max(0, value.cameraShake));
+    if (typeof value.cameraZoom === 'number' && Number.isFinite(value.cameraZoom)) defaults.cameraZoom = Math.min(1.25, Math.max(0.85, value.cameraZoom));
   } catch { /* A damaged preference never prevents a new game. */ }
   return defaults;
 }
@@ -85,10 +88,11 @@ async function boot(): Promise<void> {
     quit: () => { save(); input?.clear(); engine.pause(); engine.state.phase = 'menu'; audio.setActive(false); refresh(); },
     equip: id => { engine.equipItem(id); audio.ui(); save(); refresh(); },
     salvage: id => { engine.salvageItem(id); audio.ui(); save(); refresh(); },
+    toggleItemLock: id => { engine.toggleItemLock(id); audio.ui(); save(); refresh(); },
     spendTalent: id => { engine.spendTalent(id); audio.ui(); save(); refresh(); },
     refillFlasks: () => { engine.refillFlasks(); audio.ui(); save(); refresh(); },
     settings: value => {
-      const renderChanged = settings.quality !== value.quality || settings.reducedMotion !== value.reducedMotion;
+      const renderChanged = settings.quality !== value.quality || settings.reducedMotion !== value.reducedMotion || settings.cameraShake !== value.cameraShake || settings.cameraZoom !== value.cameraZoom;
       Object.assign(settings, value);
       if (renderChanged) renderer.setSettings(value);
       audio.setVolume(value.volume); void audio.unlock();
@@ -123,6 +127,7 @@ async function boot(): Promise<void> {
     engine.tick(dt, input.sample(engine.state));
     for (const event of engine.drainEvents()) {
       renderer.handleEvent(event); audio.play(event);
+      ui.handleEvent(event);
       if (event.type === 'hit' || event.type === 'player-hit') {
         const point = renderer.project(event.x ?? engine.state.player.x, event.z ?? engine.state.player.z, 2.1);
         if (point.visible && event.amount) ui.damageNumber(point.x, point.y, event.type === 'player-hit' ? `−${Math.round(event.amount)}` : Math.round(event.amount), event.critical);

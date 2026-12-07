@@ -1,13 +1,17 @@
-import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, SAVE_VERSION, TALENTS } from './content';
-import type { EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
+import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, RELIC_POWERS, SAVE_VERSION, TALENTS } from './content';
+import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
+import { createWorld } from './world';
 
-interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean }
+interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean; encounterId?: string }
 export interface SavePayload {
   version: number; seed: number; chapter: number; rngState: number; nextId: number;
   phase: 'playing' | 'chapter-complete' | 'victory';
   player: { level: number; xp: number; gold: number; potions: number; talentPoints: number; inventory: Item[]; equipment: Record<ItemSlot, string | null>; talents: Record<string, number> };
   enemies: SavedEnemy[]; activatedShrines: string[]; bossAwake: boolean; bossDefeated: boolean;
   checkpoint: Vec2; stats: RunStats; time: number; loot: LootDrop[];
+  discovery: DiscoveryProgress;
+  /** Decoder-only migration provenance. It is never emitted into a new save payload. */
+  migratedFrom?: 1;
 }
 
 export function encodeSave(state: GameState, rngState: number, nextId: number): string {
@@ -19,10 +23,11 @@ export function encodeSave(state: GameState, rngState: number, nextId: number): 
       level: player.level, xp: player.xp, gold: player.gold, potions: player.potions, talentPoints: player.talentPoints,
       inventory: player.inventory, equipment: { weapon: player.equipment.weapon?.id ?? null, armor: player.equipment.armor?.id ?? null, relic: player.equipment.relic?.id ?? null }, talents: player.talents,
     },
-    enemies: state.enemies.filter(enemy => enemy.hp > 0).map(enemy => ({ id: enemy.id, kind: enemy.kind, elite: enemy.elite, x: enemy.spawnX, z: enemy.spawnZ })),
+    enemies: state.enemies.filter(enemy => enemy.hp > 0).map(enemy => ({ id: enemy.id, kind: enemy.kind, elite: enemy.elite, x: enemy.spawnX, z: enemy.spawnZ, ...(enemy.encounterId ? { encounterId: enemy.encounterId } : {}) })),
     activatedShrines: state.world.shrines.filter(shrine => shrine.activated).map(shrine => shrine.id),
     bossAwake: state.objective.bossAwake, bossDefeated: state.objective.bossDefeated,
     checkpoint: state.checkpoint, stats: state.stats, time: state.time, loot: state.loot,
+    discovery: state.discovery,
   };
   return JSON.stringify(payload);
 }
@@ -39,6 +44,8 @@ const statLimits: Record<keyof ItemStats, number> = { damage: 500, maxHp: 1000, 
 function validItem(value: unknown): value is Item {
   if (!isRecord(value) || !text(value.id, 100) || !text(value.name, 160) || !text(value.description, 1000)) return false;
   if (!member(value.slot, slots) || !member(value.rarity, ['common', 'magic', 'rare', 'legendary']) || !number(value.level, 1, 30, true) || !isRecord(value.stats)) return false;
+  if (value.locked !== undefined && typeof value.locked !== 'boolean') return false;
+  if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, RELIC_POWERS.map(power => power.id)))) return false;
   for (const [key, stat] of Object.entries(value.stats)) {
     if (!(key in statLimits) || !number(stat, 0, statLimits[key as keyof ItemStats])) return false;
   }
@@ -50,9 +57,12 @@ export function decodeSave(serialized: string): SavePayload | null {
   if (serialized.length > 180_000) return null;
   let value: unknown;
   try { value = JSON.parse(serialized); } catch { return null; }
-  if (!isRecord(value) || value.version !== SAVE_VERSION) return null;
+  if (!isRecord(value) || (value.version !== 1 && value.version !== SAVE_VERSION)) return null;
+  const sourceVersion = value.version;
+  if (sourceVersion === SAVE_VERSION && value.migratedFrom !== undefined) return null;
   if (!number(value.seed, 0, 0xffffffff, true) || !number(value.rngState, 0, 0xffffffff, true) || !number(value.nextId, 1, 1_000_000_000, true)) return null;
   if (!number(value.chapter, 0, 6, true) || !number(value.time, 0, 100_000_000) || !position(value.checkpoint)) return null;
+  const world = createWorld(value.chapter, value.seed);
   if (!member(value.phase, ['playing', 'chapter-complete', 'victory'])) return null;
   if (!isRecord(value.player)) return null;
   const player = value.player;
@@ -82,6 +92,7 @@ export function decodeSave(serialized: string): SavePayload | null {
   for (const enemy of value.enemies) {
     if (!isRecord(enemy) || !number(enemy.id, 1, 1_000_000_000, true) || !position(enemy) || !member(enemy.kind, ['husk', 'stalker', 'acolyte', 'brute', 'boss']) || typeof enemy.elite !== 'boolean') return null;
     if (ids.has(enemy.id) || enemy.id >= value.nextId) return null;
+    if (enemy.encounterId !== undefined && (!text(enemy.encounterId, 100) || !world.encounters.some(encounter => encounter.id === enemy.encounterId && encounter.kind === enemy.kind))) return null;
     ids.add(enemy.id);
     if (enemy.kind === 'boss') bosses++;
   }
@@ -105,5 +116,22 @@ export function decodeSave(serialized: string): SavePayload | null {
   for (const key of ['kills', 'damageDealt', 'damageTaken', 'itemsFound', 'sealsBound', 'elapsed', 'deaths', 'chaptersCleared']) {
     if (!number(value.stats[key], 0, 1_000_000_000)) return null;
   }
-  return value as unknown as SavePayload;
+  let discovery: DiscoveryProgress;
+  if (sourceVersion === 1) {
+    // Version 1 did not contain discoveries or authored encounter identities. Do not invent collected lore.
+    discovery = { currentRegionId: '', visitedRegionIds: [], memoryIds: [], cacheIds: [] };
+  } else {
+    if (!isRecord(value.discovery)) return null;
+    const progress = value.discovery;
+    const worlds = Array.from({ length: value.chapter + 1 }, (_, chapter) => createWorld(chapter, 0));
+    const regionIds = worlds.flatMap(entry => entry.regions.map(region => region.id));
+    const cacheIds = worlds.flatMap(entry => entry.interactables.filter(object => object.kind === 'cache').map(object => object.id));
+    const memoryIds = MEMORIES.filter(memory => memory.chapter <= (value.chapter as number)).map(memory => memory.id);
+    const validIds = (candidate: unknown, allowed: string[]): candidate is string[] => Array.isArray(candidate)
+      && candidate.length <= allowed.length && candidate.every(id => member(id, allowed)) && new Set(candidate).size === candidate.length;
+    if (!validIds(progress.visitedRegionIds, regionIds) || !validIds(progress.memoryIds, memoryIds) || !validIds(progress.cacheIds, cacheIds)) return null;
+    if (typeof progress.currentRegionId !== 'string' || (progress.currentRegionId !== '' && (!world.regions.some(region => region.id === progress.currentRegionId) || !progress.visitedRegionIds.includes(progress.currentRegionId)))) return null;
+    discovery = progress as unknown as DiscoveryProgress;
+  }
+  return { ...value, version: SAVE_VERSION, discovery, ...(sourceVersion === 1 ? { migratedFrom: 1 } : {}) } as unknown as SavePayload;
 }

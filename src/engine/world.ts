@@ -1,12 +1,13 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide,
-  Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
   Object3D, PlaneGeometry, PointLight, RingGeometry, ShaderMaterial, TorusGeometry,
 } from 'three';
 import type { Chapter, WorldLayout } from '../game/types';
 import { createMaterials, type MaterialSet } from './materials';
 import { hash3, meshVoxels, VoxelVolume } from './voxel';
-import { chamferedCell } from './geometry';
+import { chamferedCell, dressedSlab } from './geometry';
+import { RealmLandmarks } from './world-landmarks';
 
 interface Block {
   x: number; y: number; z: number; sx: number; sy: number; sz: number;
@@ -26,7 +27,7 @@ void main(){
  float rim=exp(-pow((r-.82)*18.,2.));
  float curls=pow(max(0.,sin(a*7.+r*22.-time*1.8)),5.)*.24;
  float heart=exp(-r*4.)*.65;
- float aperture=smoothstep(1.,.75,r);
+ float aperture=1.-smoothstep(.75,1.,r);
  float energy=(rim+curls*(1.-r)+heart)*aperture;
  gl_FragColor=vec4(tint*(energy*2.2+.02),energy*portalStrength*.82);
 }`;
@@ -46,6 +47,10 @@ export class WorldVisual {
   private readonly flameMeshes: Mesh[] = [];
   private readonly relics: Mesh[] = [];
   private readonly crystalGeometry: BufferGeometry;
+  private readonly details: RealmLandmarks;
+  private readonly discoveries = new Map<string, { lid?: Group; glow: MeshStandardMaterial; marker: MeshBasicMaterial; opening: number }>();
+  private water: Mesh<PlaneGeometry, MeshPhysicalMaterial> | null = null;
+  private lastUpdateTime = 0;
 
   constructor(readonly layout: WorldLayout, readonly chapter: Chapter) {
     this.materials = createMaterials(chapter.palette.stone, chapter.palette.secondary, chapter.palette.emissive, chapter.biome === 'tide');
@@ -58,6 +63,12 @@ export class WorldVisual {
     this.buildLandmarks();
     this.buildDecor();
     this.buildShrines();
+    this.buildDiscoveries();
+    this.details = new RealmLandmarks({
+      layout, chapter, group: this.group, materials: this.materials,
+      geometry: value => this.own(value), material: value => { this.extraMaterials.add(value); return value; },
+      block: this.block.bind(this), brazier: this.brazier.bind(this),
+    });
     this.portalMaterial = new ShaderMaterial({
       uniforms: { time: { value: 0 }, portalStrength: { value: 0.15 }, tint: { value: new Color(chapter.palette.emissive) } },
       vertexShader: PORTAL_VERTEX, fragmentShader: PORTAL_FRAGMENT,
@@ -114,12 +125,13 @@ export class WorldVisual {
     abyss.receiveShadow = true;
     this.group.add(abyss);
     if (this.chapter.biome === 'tide') {
-      const waterMaterial = new MeshStandardMaterial({ color: 0x163c42, metalness: 0.65, roughness: 0.16, transparent: true, opacity: 0.75 });
+      const waterMaterial = new MeshPhysicalMaterial({ color: 0x173b42, metalness: 0, roughness: 0.16, transmission: 0.12, thickness: 0.3, ior: 1.333, transparent: true, opacity: 0.88, envMapIntensity: 1.1 });
       this.extraMaterials.add(waterMaterial);
-      const water = new Mesh(this.own(new PlaneGeometry(maxX - minX + 25, maxZ - minZ + 25)), waterMaterial);
+      const water = new Mesh(this.own(new PlaneGeometry(maxX - minX + 25, maxZ - minZ + 25, 24, 32)), waterMaterial);
       water.rotation.x = -Math.PI / 2;
       water.position.y = -0.45;
       this.group.add(water);
+      this.water = water;
     }
   }
 
@@ -205,6 +217,7 @@ export class WorldVisual {
       .fill((x, y, z) => (x / 0.83) ** 2 + ((y - 0.24) / 0.82) ** 2 + (z / 0.72) ** 2 < 1 + Math.sin(x * 14 + z * 9) * 0.15, 1)));
     for (const obstacle of this.layout.obstacles) {
       const { x, z, radius } = obstacle;
+      if (obstacle.kind === 'memory' || obstacle.kind === 'cache') continue;
       if (obstacle.kind === 'pillar') {
         this.column(x, z, 3.7 + hash3(Math.floor(x), Math.floor(z), 2) * 1.3, radius * 0.77);
       } else if (obstacle.kind === 'sarcophagus') {
@@ -247,7 +260,7 @@ export class WorldVisual {
         this.block('gold', this.layout.bossSpawn.x + Math.sin(a) * 5.2, 0.024, this.layout.bossSpawn.z + Math.cos(a) * 5.2, 0.045, 0.02, 0.36, a, 0, 0.65, false);
       }
     }
-    const entry = this.layout.rooms.find(room => room.kind === 'entrance');
+    const entry = this.layout.rooms.find(room => room.kind === 'entrance' && Math.abs(room.x - this.layout.spawn.x) < room.w / 2 && Math.abs(room.z - this.layout.spawn.z) < room.d / 2) ?? this.layout.rooms.find(room => room.kind === 'entrance');
     if (entry) {
       this.arch(entry.x, entry.z + entry.d / 2 + 0.3, Math.min(6, entry.w - 1), 5.6);
       this.brazier(entry.x - entry.w / 2 + 1, entry.z - entry.d / 2 + 1.2, 1.1);
@@ -310,9 +323,12 @@ export class WorldVisual {
         }
         this.brazier(room.x + room.w / 2 - 0.8, rearZ + 1.3, 0.55);
       } else if (this.chapter.biome === 'thorn') {
+        // Tall continuous roots belong to the exterior landmark assemblies.
+        // The combat floor only carries shallow organic litter, never a stack
+        // of disconnected solid-looking blocks without collision.
         for (let branch = 0; branch < 4; branch++) for (let i = 0; i < 24; i++) {
           const t = i / 23;
-          this.block('wood', x + Math.sin(t * 2.7 + branch) * t * 1.2, 0.12 + t * t * (2.8 + seed * 2), rearZ + Math.cos(t * 3 + branch) * 0.7, 0.19 * (1.2 - t * 0.7), 0.26, 0.2, t * 2, t * 0.4, 0.8 + t * 0.4);
+          this.block('wood', x + Math.sin(t * 2.7 + branch) * t * 1.2, 0.025, rearZ + Math.cos(t * 3 + branch) * 0.7, 0.09 * (1.2 - t * 0.7), 0.045, 0.14, t * 2, 0, 0.8 + t * 0.4);
         }
       } else if (this.chapter.biome === 'astral') {
         const relic = new Mesh(this.crystalGeometry, this.materials.glass);
@@ -353,13 +369,50 @@ export class WorldVisual {
     }
   }
 
+  private buildDiscoveries(): void {
+    const box = this.own(chamferedCell(0.045));
+    const lidGeometry = this.own(new CylinderGeometry(0.37, 0.37, 1.13, 16, 1, false, 0, Math.PI));
+    const bandGeometry = this.own(new TorusGeometry(0.383, 0.023, 4, 24, Math.PI));
+    const markerGeometry = this.own(new RingGeometry(0.8, 0.83, 48));
+    for (const item of this.layout.interactables) {
+      const glow = new MeshStandardMaterial({ color: 0xe2c98e, emissive: this.chapter.palette.emissive, emissiveIntensity: 0.65, roughness: 0.5, metalness: 0.6 });
+      const marker = new MeshBasicMaterial({ color: 0xd9ba79, transparent: true, opacity: 0.25, depthWrite: false, side: DoubleSide });
+      this.extraMaterials.add(glow); this.extraMaterials.add(marker);
+      const ring = new Mesh(markerGeometry, marker); ring.rotation.x = -Math.PI / 2; ring.position.set(item.x, 0.025, item.z); this.group.add(ring);
+      if (item.kind === 'cache') {
+        this.block('wood', item.x, 0.28, item.z, 1.13, 0.52, 0.74);
+        this.block('darkStone', item.x, 0.53, item.z, 0.99, 0.035, 0.6, 0, 0, 0.7, false);
+        for (const side of [-1, 1]) { this.block('metal', item.x + side * 0.42, 0.3, item.z + 0.38, 0.065, 0.58, 0.035); this.block('metal', item.x + side * 0.42, 0.3, item.z - 0.38, 0.065, 0.58, 0.035); }
+        this.block('metal', item.x, 0.07, item.z, 1.18, 0.07, 0.8);
+        const lid = new Group(); lid.position.set(item.x, 0.58, item.z - 0.37);
+        const wood = new Mesh(lidGeometry, this.materials.wood); wood.rotation.z = Math.PI / 2; wood.position.z = 0.37; wood.castShadow = true; lid.add(wood);
+        for (const side of [-1, 1]) { const band = new Mesh(bandGeometry, this.materials.metal); band.rotation.y = Math.PI / 2; band.position.set(side * 0.42, 0, 0.37); lid.add(band); }
+        const clasp = new Mesh(box, glow); clasp.scale.set(0.16, 0.19, 0.05); clasp.position.set(0, 0.04, 0.74); lid.add(clasp);
+        lid.rotation.x = item.used ? -1.35 : 0; this.group.add(lid);
+        this.discoveries.set(item.id, { lid, glow, marker, opening: item.used ? 1 : 0 });
+      } else {
+        this.block('darkStone', item.x, 0.09, item.z, 0.53, 0.18, 0.48);
+        this.block('wood', item.x, 0.5, item.z, 0.13, 0.8, 0.16);
+        this.block('gold', item.x, 0.82, item.z, 0.43, 0.05, 0.34);
+        this.block('wood', item.x, 0.92, item.z, 0.6, 0.06, 0.43);
+        for (const side of [-1, 1]) {
+          this.block('bone', item.x + side * 0.15, 0.98, item.z, 0.285, 0.045, 0.39, 0, side * 0.1, 0.93);
+          for (let line = 0; line < 6; line++) this.block('darkStone', item.x + side * 0.15, 1.008 + Math.abs(side) * 0.004, item.z - 0.13 + line * 0.05, 0.18 + (line % 3) * 0.02, 0.008, 0.009, 0, 0, 0.65, false);
+        }
+        const sigil = new Mesh(this.crystalGeometry, glow); sigil.scale.setScalar(0.12); sigil.position.set(item.x, 1.23, item.z); this.group.add(sigil);
+        this.discoveries.set(item.id, { glow, marker, opening: 0 });
+      }
+    }
+  }
+
   private flushBatches(): void {
     const round = this.own(chamferedCell());
     const box = this.own(new BoxGeometry(1, 1, 1));
+    const slab = this.own(dressedSlab());
     const transform = new Object3D();
     const color = new Color();
     for (const [key, batch] of this.batches) {
-      const mesh = new InstancedMesh(batch.smooth ? round : box, this.materials[batch.material], batch.blocks.length);
+      const mesh = new InstancedMesh(batch.smooth ? round : batch.material === 'floor' ? slab : box, this.materials[batch.material], batch.blocks.length);
       mesh.name = key;
       mesh.castShadow = batch.material !== 'floor' && batch.material !== 'ember';
       mesh.receiveShadow = true;
@@ -380,6 +433,20 @@ export class WorldVisual {
   }
 
   update(time: number, motion: boolean, centerX: number, centerZ: number): void {
+    const dt = Math.max(0, Math.min(0.1, time - this.lastUpdateTime)); this.lastUpdateTime = time;
+    this.details.update(time, motion);
+    for (const item of this.layout.interactables) {
+      const visual = this.discoveries.get(item.id)!;
+      visual.opening += ((item.used ? 1 : 0) - visual.opening) * (motion ? 1 - Math.exp(-dt * 12) : 1);
+      if (visual.lid) visual.lid.rotation.x = -1.35 * visual.opening;
+      visual.glow.emissiveIntensity = item.used ? 0.06 : 0.65;
+      visual.marker.opacity = item.used ? 0.055 : Math.hypot(item.x - centerX, item.z - centerZ) < 4 ? 0.5 : 0.19;
+    }
+    if (this.water && motion) {
+      const position = this.water.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i++) position.setZ(i, Math.sin(position.getX(i) * 0.33 + time * 0.7) * 0.035 + Math.cos(position.getY(i) * 0.27 - time * 0.49) * 0.018);
+      position.needsUpdate = true; this.water.geometry.computeVertexNormals();
+    }
     this.portalMaterial.uniforms.time.value = motion ? time : 0;
     this.portalMaterial.uniforms.portalStrength.value = this.layout.exit.active ? 1 : 0.09;
     for (const shrine of this.layout.shrines) {

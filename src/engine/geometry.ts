@@ -1,5 +1,25 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 
+/** Closed slab with a narrow dressed top edge; twenty triangles per floor tile. */
+export function dressedSlab(): BufferGeometry {
+  const positions: number[] = [], normals: number[] = [], uv: number[] = [], indices: number[] = [];
+  const top = [[-0.48, 0.5, -0.48], [-0.48, 0.5, 0.48], [0.48, 0.5, 0.48], [0.48, 0.5, -0.48]];
+  const edge = [[-0.5, 0.4, -0.5], [-0.5, 0.4, 0.5], [0.5, 0.4, 0.5], [0.5, 0.4, -0.5]];
+  const bottom = edge.map(([x, , z]) => [x, -0.5, z]);
+  const quad = (points: number[][]) => {
+    const base = positions.length / 3;
+    const a = new Vector3().fromArray(points[0]);
+    const normal = new Vector3().fromArray(points[1]).sub(a).cross(new Vector3().fromArray(points[2]).sub(a)).normalize();
+    points.forEach((p, i) => { positions.push(...p); normals.push(normal.x, normal.y, normal.z); uv.push(i === 1 || i === 2 ? 1 : 0, i >= 2 ? 1 : 0); });
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  quad(top); quad([...bottom].reverse());
+  for (let i = 0; i < 4; i++) { const n = (i + 1) % 4; quad([top[i], edge[i], edge[n], top[n]]); quad([edge[i], bottom[i], bottom[n], edge[n]]); }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3)); geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeBoundingBox(); geometry.computeBoundingSphere(); return geometry;
+}
+
 /** A stone cell with true chamfers: 44 triangles instead of a subdivided box. */
 export function chamferedCell(bevel = 0.055): BufferGeometry {
   const positions: number[] = [];

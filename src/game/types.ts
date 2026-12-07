@@ -6,6 +6,7 @@ export type Biome = 'ash' | 'tide' | 'ember' | 'bone' | 'thorn' | 'astral' | 'cr
 export type SkillId = 'attack' | 'lance' | 'nova' | 'dodge' | 'potion';
 export type ItemSlot = 'weapon' | 'armor' | 'relic';
 export type Rarity = 'common' | 'magic' | 'rare' | 'legendary';
+export type RelicPowerId = 'nova-echo' | 'lance-chain' | 'ember-trail';
 
 export interface InputFrame {
   moveX: number; moveZ: number; aimX: number; aimZ: number;
@@ -26,16 +27,37 @@ export interface Chapter {
 export interface Room extends Vec2 {
   id: string; w: number; d: number;
   kind: 'entrance' | 'nave' | 'crossing' | 'sanctum' | 'side' | 'corridor';
+  regionId?: string;
 }
 export interface Obstacle extends Vec2 {
-  id: string; radius: number; kind: 'pillar' | 'rubble' | 'sarcophagus' | 'crystal';
+  id: string; radius: number; kind: 'pillar' | 'rubble' | 'sarcophagus' | 'crystal' | 'cache' | 'memory';
 }
 export interface Shrine extends Vec2 { id: string; name: string; activated: boolean }
-export interface Encounter extends Vec2 { kind: EnemyKind; elite?: boolean; count: number }
+export interface Encounter extends Vec2 { kind: EnemyKind; elite?: boolean; count: number; id?: string; name?: string }
+export interface WorldRegion extends Vec2 {
+  id: string; name: string; subtitle: string; roomIds: string[];
+  kind: 'sanctuary' | 'passage' | 'combat' | 'treasure' | 'boss';
+}
+interface InteractableBase extends Vec2 { id: string; name: string; description: string; radius: number; used: boolean }
+export interface MemoryInteractable extends InteractableBase { kind: 'memory'; memoryId: string }
+export interface CacheInteractable extends InteractableBase {
+  kind: 'cache'; reward: { gold: number; power?: RelicPowerId }; guardEncounterIds: string[];
+}
+export type WorldInteractable = MemoryInteractable | CacheInteractable;
+export interface MemoryDefinition { id: string; chapter: number; title: string; text: string }
+export interface RelicPower { id: RelicPowerId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' }
+export interface DiscoveryProgress {
+  currentRegionId: string; visitedRegionIds: string[]; memoryIds: string[]; cacheIds: string[];
+}
+export interface InteractionPrompt extends Vec2 {
+  id: string; kind: 'memory' | 'cache' | 'shrine' | 'exit'; name: string;
+  action: string; canUse: boolean; reason?: string; cost?: number;
+}
 export interface WorldLayout {
   chapter: number; seed: number; rooms: Room[]; obstacles: Obstacle[];
   spawn: Vec2; bossSpawn: Vec2; exit: Vec2 & { active: boolean };
   shrines: Shrine[]; encounters: Encounter[];
+  regions: WorldRegion[]; interactables: WorldInteractable[];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 export interface ItemStats {
@@ -45,6 +67,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
+  power?: RelicPowerId; locked?: boolean;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';
@@ -64,17 +87,20 @@ export interface Player extends Actor {
   inventory: Item[]; equipment: Record<ItemSlot, Item | null>; talents: Record<string, number>;
   cooldowns: Record<SkillId, number>; invulnerable: number; dodgeTimer: number;
   damage: number; armor: number; critChance: number; moveSpeed: number;
+  lastAction?: SkillId;
 }
 export interface Enemy extends Actor {
   kind: EnemyKind; name: string; elite: boolean; boss: boolean;
   damage: number; speed: number; cooldown: number; windup: number; stun: number;
   spawnX: number; spawnZ: number; phase: number; pattern: number;
   mode: 'idle' | 'move' | 'windup' | 'attack' | 'stunned';
+  encounterId?: string;
 }
 export interface Projectile extends Vec2 {
   id: number; kind: 'ember' | 'bolt' | 'tide' | 'thorn' | 'star';
   vx: number; vz: number; radius: number; life: number; damage: number;
   hostile: boolean; sourceId: number; pierce: number; hitIds: number[]; color: number;
+  bouncesRemaining?: number;
 }
 export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard';
 export interface AreaEffect extends Vec2 {
@@ -96,8 +122,9 @@ export interface GameState {
   player: Player; enemies: Enemy[]; projectiles: Projectile[]; effects: AreaEffect[];
   loot: LootDrop[]; world: WorldLayout; objective: Objective; stats: RunStats;
   checkpoint: Vec2; journal: string[];
+  discovery: DiscoveryProgress;
 }
-export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save';
+export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic';
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
   color?: string; critical?: boolean; kind?: string;

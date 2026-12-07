@@ -6,6 +6,14 @@ Seven chapters are the campaign target. The first large pass establishes a compl
 
 Milestones below use evidence gates rather than invented calendar dates or staffing estimates. A milestone is complete only when its acceptance criteria have been observed. The README tracks the actual delivered build.
 
+## Current position — version 0.2
+
+Milestones 0–2 have their scoped first-playable evidence: the bible preceded implementation, the engine supports the complete recovery/persistence loop, and the compact seven-chapter campaign reaches a saved final victory. That baseline was reviewed and merged through [pull request #1](https://github.com/dovvnloading/Endless-Dungeon/pull/1).
+
+**Milestone 3 is active.** The [opening production plan](OPENING_PRODUCTION_PLAN.md) now has an implemented safe arrival and optional route, eleven named opening regions, environmental discoveries, a guarded relic reward, a more distinctive Bellkeeper, articulated voxel actors, physical surface maps and landmarks, adaptive synthesized audio, and clearer interface/camera controls. The shared systems also support discoveries and relics throughout the existing seven chapters.
+
+This advances the opening reference chapter; it does not close its acceptance gate. Final asset/reference review, representative-player onboarding and combat assessment, subjective audio review, and measured target-device budgets remain outstanding. Chapters II–VII remain compact campaign configurations with additional realm detail, rather than completed full-length production chapters. The [current validation report](VALIDATION.md) distinguishes actual runtime evidence from automated fixtures and future targets.
+
 ## Milestone 0 — Establish the project
 
 **Deliver:** Game bible, quality bar, standing contributor instructions, original narrative and visual direction, seven-chapter plan, engine decision, and an honest first-pass scope.

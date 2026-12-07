@@ -14,6 +14,9 @@
 .enemy-health span { display: block; height: 100%; background: #a9755f; }
 .enemy-health.elite { border-color: #a38c51; width: 58px; left: -29px; }
 .enemy-health.elite span { background: #c7a358; }
+.enemy-health b { position:absolute; bottom:7px; left:50%; width:200px; transform:translateX(-50%); color:#e6cb8e; text-align:center; font:500 10px 'Manrope',sans-serif; letter-spacing:.045em; text-shadow:0 1px 3px #000,0 0 7px #000; }
+.discovery-label { position:absolute; left:-110px; top:-16px; width:220px; text-align:center; color:#e1cca0; font:500 10px 'Manrope',sans-serif; letter-spacing:.03em; text-shadow:0 1px 3px #000,0 0 8px #000; }
+.discovery-label.memory { color:#b8ccd5; }
 .loot-label { position: absolute; left: -100px; top: -16px; width: 200px; text-align: center; font: 500 10px 'Manrope', sans-serif; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
 @keyframes breathe { 50% { opacity: .3; transform: scale(.9); } }
 @media (prefers-reduced-motion: reduce) { #boot .boot-sigil { animation: none; } #boot { transition: none; } }
