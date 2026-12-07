@@ -75,7 +75,10 @@ try {
 
     await page.getByRole('button', { name: 'How to play', exact: true }).click();
     await page.getByRole('heading', { name: 'How to play', exact: true }).waitFor();
-    assert.equal(await page.locator('.ed-guide-controls .ed-control').count(), 10);
+    assert.deepEqual(await page.locator('.ed-guide-controls .ed-control > kbd').allTextContents(), [
+      'WASD / ↑↓←→', 'LMB', 'SHIFT + LMB', 'RMB', 'Q', 'SPACE', 'F', 'E',
+      'I / T / J', '↑↓ / HOME / END', 'ESC',
+    ], 'the guide must document every gameplay, panel, and pack-navigation control');
     assert.equal(await page.locator('[data-node="menu"]').evaluate(node => node.inert), true);
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-action') === 'toggle-guide');
     await assertModalFocusLoop(page);

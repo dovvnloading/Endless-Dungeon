@@ -121,7 +121,8 @@ jobs:
   ui-review:
     name: Interface and keyboard browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Thirteen native SwiftShader captures plus the real keyboard journey exceeded 20 minutes.
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

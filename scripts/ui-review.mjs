@@ -303,6 +303,7 @@ try {
   assert.equal(await page.locator('.ed-panel-nav [aria-current="page"]').getAttribute('data-id'), 'talents');
   assert.equal(await panelAction('back').count(), 0, 'folio tabs replace the current section instead of creating a route stack');
   assert.equal(await page.locator('.ed-talent-card').count(), 9);
+  for (const choice of await page.locator('.ed-talent-card').all()) await assertFullyVisible(choice, 'complete talent choice at 1440');
   await waitState(() => document.activeElement?.dataset.action === 'talent' && !document.activeElement.disabled);
   const talentId = await page.evaluate(() => document.activeElement.dataset.id);
   await capture('talents-1440');

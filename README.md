@@ -22,7 +22,7 @@ Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equi
 
 ### [Play The Hollow Crown](https://dovvnloading.github.io/Endless-Dungeon/)
 
-Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings & controls → Rendering quality → Balanced or Low**.
+Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or **Continue your descent** when a validated checkpoint is available. Open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings → Rendering quality → Balanced or Low**.
 
 The title and pause menus provide **Save files** to download or import a checkpoint. Progress is stored locally in that browser; it is not synchronized to an account. Import previews the chapter, level, and discoveries and requires explicit confirmation before replacing a descent.
 

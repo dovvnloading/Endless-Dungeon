@@ -375,7 +375,7 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-empty-inspect .ed-icon { width: 44px; height: 44px; color: #9f8b67; }
 
 /* Talents are independent permanent purchases, not a decorative skill tree. */
-.ed-talents-intro { display: flex; align-items: center; justify-content: space-between; gap: 30px; margin-bottom: 29px; padding-bottom: 23px; border-bottom: 1px solid #a99e8570; }
+.ed-talents-intro { display: flex; align-items: center; justify-content: space-between; gap: 30px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #a99e8570; }
 .ed-talents-intro h3 { font: 400 25px/1.4 var(--ed-serif); color: #314732; margin: 7px 0; }
 .ed-talents-intro p { color: #68705a; font-size: 13px; margin: 0; }
 .ed-talents-intro p strong { color: #8b4a31; font-weight: 600; }
@@ -386,19 +386,19 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-talent-branch { --branch-color: #4d5b46; min-width: 0; }
 .ed-branch-ember { --branch-color: #984b30; }
 .ed-branch-veil { --branch-color: #3e6870; }
-.ed-talent-branch-head { display: grid; grid-template-columns: 45px 1fr; gap: 0 10px; align-items: center; padding-bottom: 16px; border-bottom: 3px solid var(--branch-color); margin-bottom: 6px; }
+.ed-talent-branch-head { display: grid; grid-template-columns: 45px 1fr; gap: 0 10px; align-items: center; padding-bottom: 12px; border-bottom: 3px solid var(--branch-color); margin-bottom: 6px; }
 .ed-talent-branch-head > .ed-icon { grid-row: span 2; width: 34px; height: 34px; color: var(--branch-color); }
 .ed-talent-branch-head h3 { margin: 0; color: var(--branch-color); font: 400 27px var(--ed-serif); }
 .ed-talent-branch-head p { margin: 4px 0 0; color: #646b53; font-size: 12px; }
 .ed-talent-cards { display: grid; }
-.ed-talent-card { display: flex; flex-direction: column; width: 100%; text-align: left; gap: 8px; padding: 19px 12px 17px 0; border: 0; border-bottom: 1px solid #a99e8570; background: transparent; color: #304332; }
+.ed-talent-card { display: flex; flex-direction: column; width: 100%; text-align: left; gap: 6px; padding: 16px 12px 14px 0; border: 0; border-bottom: 1px solid #a99e8570; background: transparent; color: #304332; }
 .ed-talent-card:hover:not(:disabled) { background: #f4edda; padding-left: 10px; padding-right: 2px; }
 .ed-talent-card.ed-invested { background: #f1ead83d; }
 .ed-talent-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .ed-talent-card-top strong { font: 600 15px/1.4 var(--ed-sans); color: #344630; }
 .ed-talent-card-top > span { color: var(--branch-color); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .ed-talent-effect { color: var(--branch-color); font-size: 13px; font-weight: 600; line-height: 1.5; min-height: 20px; }
-.ed-talent-description { color: #6a7059; font-size: 12px; line-height: 1.65; min-height: 38px; }
+.ed-talent-description { color: #6a7059; font-size: 12px; line-height: 1.65; }
 .ed-talent-ranks { display: flex; gap: 4px; }
 .ed-talent-ranks i { height: 4px; width: 25px; background: #c8c8ae; }
 .ed-talent-ranks i.ed-filled { background: var(--branch-color); }
@@ -616,7 +616,7 @@ kbd { font: 600 11px var(--ed-sans); }
   .ed-item-detail h3 { font-size: 21px; }
   .ed-item-stats > div { min-height: 34px; padding: 6px 0; }
   .ed-item-actions { margin-top: 10px; padding-top: 10px; }
-  .ed-talents-intro { margin-bottom: 21px; padding-bottom: 18px; }
+  .ed-talents-intro { margin-bottom: 14px; padding-bottom: 12px; }
   .ed-talent-card { padding-top: 14px; padding-bottom: 13px; gap: 6px; }
   .ed-talent-description { min-height: 0; }
   .ed-hud-left { top: 20px; width: 282px; }
