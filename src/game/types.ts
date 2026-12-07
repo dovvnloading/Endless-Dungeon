@@ -6,6 +6,11 @@ export type Biome = 'ash' | 'tide' | 'ember' | 'bone' | 'thorn' | 'astral' | 'cr
 export type SkillId = 'attack' | 'lance' | 'nova' | 'dodge' | 'potion';
 export type ItemSlot = 'weapon' | 'armor' | 'relic';
 export type Rarity = 'common' | 'magic' | 'rare' | 'legendary';
+/** Stable art identities are independent of the unique, persisted item instance ID. */
+export type StarterAssetId =
+  | 'vigil-longsword' | 'navebreaker' | 'pilgrim-jack' | 'hearth-lantern'
+  | 'sounding-sabre' | 'archive-lamellar' | 'diver-halfplate' | 'sounding-weight'
+  | 'shift-falchion' | 'kilnward-cuirass' | 'shift-bell' | 'banked-coal';
 export type RelicPowerId = 'nova-echo' | 'lance-chain' | 'ember-trail';
 
 export interface InputFrame {
@@ -69,7 +74,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
-  power?: RelicPowerId; locked?: boolean;
+  power?: RelicPowerId; locked?: boolean; assetId?: StarterAssetId;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';

@@ -1,5 +1,6 @@
 import { clamp, Random } from '../core/math';
 import { STARTER_WEAPON } from './content';
+import { rollStarterItem } from './starter-items';
 import type { Item, ItemSlot, ItemStats, Player, Rarity, RelicPowerId } from './types';
 
 export function xpRequired(level: number): number { return Math.round(70 + level * 28 + level * level * 5); }
@@ -48,6 +49,12 @@ const SUFFIXES = ['of the Last Vigil', 'of Embers', 'of the Deep', 'of Remembran
 const LEGENDARIES = ['The Bellkeeper’s Answer', 'Memory of the Tide', 'Saint’s Last Labor', 'An End to Waiting', 'The First Seed', 'A Star Remembered', 'The King’s Final Mercy'] as const;
 
 export function rollItem(random: Random, chapter: number, level: number, id: string, legendary = false): Item {
+  // The authored opening families replace ordinary rolls only. Bosses and caches
+  // keep their existing named legendary rewards and powers.
+  if (!legendary) {
+    const starter = rollStarterItem(random, chapter, level, id);
+    if (starter) return starter;
+  }
   const slot = legendary ? 'relic' : random.pick<ItemSlot>(['weapon', 'armor', 'relic']);
   const roll = random.next();
   const rarity: Rarity = legendary ? 'legendary' : roll < 0.16 ? 'rare' : roll < 0.58 ? 'magic' : 'common';

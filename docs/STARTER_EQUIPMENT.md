@@ -1,0 +1,45 @@
+# Opening equipment collection — art direction and loot contract
+
+## Purpose and production boundary
+
+The first three chapters should introduce the buried city's material culture through equipment a player can actually earn, inspect, equip and salvage. Twelve new original designs are the scope: four weapons, four body-armor pieces and four relics. No new slot, combat animation, damage type, affix or relic power is invented. These assets target the standing fine-voxel quality bar; visual approval requires actual game-camera review, not the existence of geometry or an attractive concept sheet.
+
+## Design matrix
+
+Base stats below are unscaled common-family values, not the final UI numbers. All displayed and equipped numbers come from the same existing simulation path.
+
+| Origin | Piece | Slot | Construction and identifying silhouette | Base stats / decision |
+| --- | --- | --- | --- | --- |
+| I — Ashen Threshold | Vigilkeeper’s Longsword | Weapon | Straight fullered steel, three brass watch rings, leather grip | 9 damage, 2.5% crit; measured precision |
+| I | Navebreaker | Weapon | Broad asymmetrical reclaimed hinge steel, notched back, blunt guard | 11 damage; reliable direct damage |
+| I | Pilgrim’s Jack | Armor | Quilted linen, hide, shoulder pads, brass buckles | 3 armor, 15 life, 2.5% movement; light protection |
+| I | Last Hearth Lantern | Relic | Small brass cage, amber glass, capped handle | 10 life, 1.4 ember/s; resource recovery |
+| II — Drowned Archive | Sounding Sabre | Weapon | Shallow curved steel, verdigris knuckle bow | 8 damage, 5.5% crit, 1.5% movement; precision and mobility |
+| II | Archive Lamellar | Armor | Overlapping bronze scales on teal cloth, staggered lacing | 4 armor, 10 life, 4% movement; mobility |
+| II | Diver’s Halfplate | Armor | Ribbed bronze shell, high collar, salt-darkened straps | 7 armor, 13 life; damage mitigation |
+| II | Sounding Weight | Relic | Faceted bronze plummet, suspension ring, blue ceramic inset | 17 life, 3.5% crit; survival and precision |
+| III — Cinderworks | Shift-End Falchion | Weapon | Clipped blade, heat-blued spine, copper grip collar | 10 damage, 1 ember/s; attack-and-cast rhythm |
+| III | Kilnward Cuirass | Armor | Dark overlapping iron, copper rivets, asymmetric heat shield | 5 armor, 20 life, 0.55 ember/s; sustained casting |
+| III | Shift Bell | Relic | Flared iron bell, cracked copper lip, visible clapper | 3 damage, 8 life, 4% crit; offense |
+| III | Banked Coal Reliquary | Relic | Hinged fireclay-lined iron cage with ember visible through lattice | 8 life, 1.8 ember/s, 2% movement; resource and movement |
+
+## Drop and persistence contract
+
+- Ordinary item-drop probability stays at 27% per non-elite kill; elite item drops and existing ground caps are unchanged. Boss and guarded cache legendary reward paths stay unchanged.
+- Chapter I draws equally from its four designs. Chapter II and III draw 80% from the four local designs and 20% from the combined earlier designs. This deliberately introduces weapons first, armor choices next and more relic options in the Cinderworks. No future-family leaks or guaranteed complete collection in one run. Chapter IV onward uses existing generic loot.
+- Rarity retains existing 42% common, 42% magic, 16% rare thresholds. Common/magic/rare multiply authored base stats by 1 / 1.2 / 1.5. Damage, armor and life also use the existing depth/level factor; critical chance and movement use rarity only; ember regeneration scales more conservatively. These pieces have deliberately authored stat profiles instead of arbitrary random affix text. Later generic and legendary items keep existing behavior.
+- A stable optional art identity is separate from the unique inventory instance ID. Old v1/v2 saves need no migration and retain their exact earned items; new identities persist on both ground drops and inventory items. The existing save decoder rejects unknown or mismatched art IDs. The random stream is deterministic within this content revision; subsequent rolls may differ from older builds.
+- Models describe the dropped item, and the inventory portrait is derived from that model. The Ashwarden's existing equipped armor and weapon rig does not change mesh in this pass. Item names, rarity labels, stats, comparisons, protection and salvage remain usable; no information is conveyed exclusively by color.
+
+## Art construction and acceptance
+
+All meshes are original authored procedural sculptures, not external asset imports. Each design has its own solid/void structure, material boundaries, edges and fittings. Use fine material-indexed voxels, exposed-face extraction and local occlusion; retain metal, leather, cloth, ceramic, glass and soot roughness differences. Keep the brightest accents small and motivated by the source material. All pieces share the established cathedral/archive/furnace palette, not rarity-colored surfaces.
+
+Review gates before calling the collection production-approved:
+
+1. Inspect every real model on dark dungeon floor under chapter lighting, including rotated views. Check tip, grip and guard connectivity, garment edges, relic cages, material contrast, grounded placement and silhouette at normal game zoom.
+2. Inspect inventory and equipped-slot portraits at 1920×1080 and smaller desktop sizes; preserve readable item labels, scroll and focus behavior. Check color-independent recognition and legacy icon fallback.
+3. Play fresh Chapter I–III runs, including ordinary drops and elites, pickup, equip, salvage, save/reload and onward travel. Assess actual tradeoffs and reward pacing without assuming statistical tests establish balance.
+4. Run canonical type/simulation/build/browser gates. Check geometry/material disposal after chapter travel and context recovery, and representative dense-drop performance. Record actual captures and hardware before claiming a measured quality or performance result.
+
+See the repository quality bar for permanent acceptance requirements. Equipped model swaps and bespoke item-specific attacks are out of scope; balance, art direction and performance are not considered approved until the listed evidence exists.
