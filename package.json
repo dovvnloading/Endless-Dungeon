@@ -1,9 +1,9 @@
 {
   "name": "endless-dungeon",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "The Hollow Crown — a fine-voxel action RPG and its custom gameplay runtime.",
+  "description": "The Hollow Crown \u2014 a fine-voxel action RPG and its custom gameplay runtime.",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -14,6 +14,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:e2e": "node scripts/smoke.mjs",
+    "test:input": "node scripts/input-review.mjs",
+    "test:release": "node scripts/release-review.mjs",
+    "test:pages": "node scripts/pages-smoke.mjs",
     "test:production": "node scripts/production-review.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },

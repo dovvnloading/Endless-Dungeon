@@ -131,6 +131,7 @@ export class GameEngine {
     if (this.state.phase === 'playing') this.state.phase = 'paused';
     this.accumulator = 0;
     this.latched = { ...EMPTY_INPUT };
+    this.playerPath = []; this.playerStuckTime = 0; this.moveTarget = null;
   }
   resume(): void {
     if (this.state.phase === 'paused') this.state.phase = 'playing';
@@ -210,7 +211,8 @@ export class GameEngine {
   private movePlayer(dt: number, input: InputFrame): void {
     const player = this.state.player;
     let x = input.moveX; let z = input.moveZ;
-    if (Math.hypot(x, z) > 0.05) { this.playerPath = []; this.moveTarget = null; }
+    // A route is current input, not a command that survives menus or a new combat intent.
+    if (Math.hypot(x, z) > 0.05 || !input.moveTarget) { this.playerPath = []; this.playerStuckTime = 0; this.moveTarget = null; }
     else if (input.moveTarget && (!this.moveTarget || distance(input.moveTarget.x, input.moveTarget.z, this.moveTarget.x, this.moveTarget.z) > 0.4)) {
       this.moveTarget = { x: input.moveTarget.x, z: input.moveTarget.z };
       this.playerPath = findPath(this.state.world, player, input.moveTarget, player.radius);

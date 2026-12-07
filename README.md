@@ -6,9 +6,9 @@
 
 You are the Ashwarden. Beneath the last cathedral, a buried city is waking around seven failing Ember Seals. Recover its stolen fire, confront the Choir Below, and reach the king who refused to let his people die.
 
-**Current stage: 0.2 · opening production pass · desktop browser · single-player.**
+**Current stage: 0.3 · browser release pass · desktop browser · single-player.**
 
-This repository contains the game bible, a custom TypeScript gameplay engine, and a compact playable campaign through all seven chapters. The second pass expands Chapter I with an authored safe arrival, named places, an optional guarded reliquary, and a more distinctive Bellkeeper encounter. Articulated voxel characters, physical material detail, discoverable memories, and functional relic powers carry through the campaign.
+This repository contains the game bible, a custom TypeScript gameplay engine, and a compact playable campaign through all seven chapters. The opening production pass expands Chapter I with an authored safe arrival, named places, an optional guarded reliquary, and a more distinctive Bellkeeper encounter. Articulated voxel characters, physical material detail, discoverable memories, and functional relic powers carry through the campaign. Version 0.3 makes that campaign available through GitHub Pages, adds in-game guidance and portable save files, and fixes interrupted click movement and mouse releases.
 
 The standing production ambition is AAA care and physically convincing fine-voxel visuals. This remains a developing game with original procedural art, skeletal animation, synthesized audio, and compact encounters. Full authored chapter depth, final character assets, measured hardware performance, and finished photoreal fidelity remain production work.
 
@@ -16,7 +16,17 @@ The standing production ambition is AAA care and physically convincing fine-voxe
 
 See the [game bible](docs/GAME_BIBLE.md), [opening production plan](docs/OPENING_PRODUCTION_PLAN.md), [architecture](docs/ARCHITECTURE.md), and [validation report](docs/VALIDATION.md). The screenshot above is an unmodified runtime capture.
 
-Additional runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg).
+Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg). The v0.3 browser pass adds native captures of [How to play](docs/media/how-to-play-v0_3.png) and [save import](docs/media/save-import-v0_3.jpg).
+
+## Play in your browser
+
+### [Play The Hollow Crown](https://dovvnloading.github.io/Endless-Dungeon/)
+
+Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings & controls → Rendering quality → Balanced or Low**.
+
+The title and pause menus provide **Save files** to download or import a checkpoint. Progress is stored locally in that browser; it is not synchronized to an account. Import previews the chapter, level, and discoveries and requires explicit confirmation before replacing a descent.
+
+GitHub Pages publishes the production build from `main` only after its quality and browser checks pass, then tests the live site's assets, movement, combat input, save, reload, and Continue. The [deployment workflow](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) records deployment status and downloadable test evidence. See the [browser release plan](docs/BROWSER_RELEASE_PLAN.md) for the deployment and recovery contract.
 
 ## Play locally
 
@@ -81,7 +91,8 @@ The interface pauses and isolates gameplay input while a blocking panel is open.
 - **PBR environments:** coordinated original albedo/normal/roughness maps; dressed stone floors; supported stained-glass tracery, memorials and a cast bell; archive mechanisms, boilers, ossuary niches, thorn roots, astral instruments, and the final throne.
 - **Original adaptive procedural audio:** chapter tonal sketches, restrained exploration phrases, nearby-threat pressure, surface-sensitive footsteps, combat/discovery cues, exact mute, and bounded voice/node lifetimes.
 - **Version 2 checkpoint saves with deliberate v1 migration**, validated discoveries and equipment, settings, title/continue flow, and a final campaign-complete state.
-- **Repeatable engineering checks:** strict TypeScript, simulation, geometry and presentation tests, a production build, browser smoke verification, and GitHub Actions quality gates.
+- **Browser release readiness:** direct in-game How to play and recoverable field notes; validated checkpoint downloads/imports; safe interruption of click movement and mouse capture; graphics restoration that remains paused; useful startup/frame failure recovery.
+- **Repeatable engineering checks:** strict TypeScript, simulation, geometry and presentation tests, a production build, browser smoke verification, GitHub Pages path verification, and deployment through GitHub Actions quality gates.
 
 These systems establish and deepen the proving loop. The opening production milestone still requires reference-led art review, representative-player feedback, final animation/audio work, broader accessibility, and hardware-verified optimization before the same standard is expanded into full-length chapters.
 
@@ -105,6 +116,15 @@ Progress is stored in this browser's local storage. Saves preserve progression a
 
 Valid first-playable v1 saves migrate to v2 on the same storage key. Existing progression and item identities are retained; the old unbound opening checkpoint moves to the Last Hearth, and the optional guardians are introduced once. Unsupported or malformed data is rejected without replacing the active run.
 
+### Carry a local descent to the online game
+
+1. Update your local checkout to this version, then open it at the **same address and port** you used before. Browser storage belongs to the origin; `localhost`, `127.0.0.1`, different ports, and GitHub Pages each have separate saves.
+2. Open **Save files** from the title or pause menu and choose **Download save**.
+3. Open the [online game](https://dovvnloading.github.io/Endless-Dungeon/), choose **Save files → Choose save file**, and select the downloaded JSON.
+4. Review the checkpoint preview and choose **Import & continue**, or **Replace & continue** if that browser already has a descent. Cancel or Escape leaves the existing descent intact.
+
+Imports use the complete simulation save validator, including version migration and valid checkpoint positions. Malformed and oversized files are rejected before replacement. A browser that cannot write local storage can still play and download its current run; its import message explicitly says the checkpoint is available only for that session. Keep a downloaded copy before clearing site data.
+
 There is no account or cloud save synchronization. Changing browsers or site origins creates a separate storage context, and clearing site data removes the local checkpoint. Unavailable storage does not prevent a new game. Future format changes require deliberate validation and migration decisions.
 
 ## Development and verification
@@ -118,6 +138,15 @@ npx playwright install chromium
 
 # Exercise the built game; this starts its own preview server on port 4173
 npm run test:e2e
+
+# Input cancellation and pointer-capture regressions
+npm run test:input
+
+# Portable saves, storage failure, and graphics recovery
+npm run test:release
+
+# Strict static hosting at /Endless-Dungeon/, including assets and reload
+npm run test:pages
 
 # Extended visual/discovery/chapter review; exports an earned campaign journey
 # and starts its own production preview on port 4175
@@ -138,9 +167,12 @@ On Linux environments that need browser system libraries, use `npx playwright in
 | `npm run preview` | Serve the production output locally |
 | `npm run check` | Canonical types + tests + build gate |
 | `npm run test:e2e` | Baseline Playwright verification against the production build |
+| `npm run test:input` | Real browser click-path, pause, mouse chord, and pointer-release regressions |
+| `npm run test:release` | Save download/import, cross-origin transfer, cancel/reload, and failure recovery |
+| `npm run test:pages` | Serve only `dist/` at the Pages project path and exercise startup, assets, controls, and persistence |
 | `npm run test:production` | Extended discovery, relic, options, chapter-rendering and completion review with earned fixtures |
 
-[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. The workflow does not publish or deploy the game. Functional headless-browser results are separate from actual GPU performance and human playtesting.
+[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. On a `main` push or a manual run on `main`, it packages that same verified `dist/` and deploys it to GitHub Pages. A separate read-only job tests the returned live URL and preserves its evidence; it does not rebuild or republish the game. Pull requests and other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting.
 
 ## Architecture
 
@@ -158,7 +190,7 @@ The game bible was established before production. **AAA ambition and exceptional
 - [QUALITY_BAR.md](docs/QUALITY_BAR.md) defines concrete playability, visual, engineering, performance, and accessibility gates.
 - [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md) defines the path from the compact campaign to a production-quality opening and fully authored seven-chapter game.
 
-The active milestone is a fully authored opening chapter that proves the final art, combat, animation, audio, and performance standard. Version 0.2 makes concrete progress toward it; it does not declare the milestone complete. The current chapters still share encounter infrastructure and procedural sculpture. Desktop mouse and keyboard are supported; controller support, multiplayer, native distribution, fully destructible terrain, a deep crafting/endgame economy, and comprehensive accessibility verification remain future decisions or work.
+The active milestone is a fully authored opening chapter that proves the final art, combat, animation, audio, and performance standard. Versions 0.2 and 0.3 make concrete progress toward it; the milestone remains open. The current chapters still share encounter infrastructure and procedural sculpture. Desktop mouse and keyboard are supported; controller support, multiplayer, native distribution, fully destructible terrain, a deep crafting/endgame economy, and comprehensive accessibility verification remain future decisions or work.
 
 ## Assets and licenses
 

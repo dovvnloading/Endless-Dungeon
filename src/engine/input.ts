@@ -15,6 +15,7 @@ export class GameInput {
   private pointerX = window.innerWidth / 2;
   private pointerY = window.innerHeight / 2;
   private pointerKnown = false;
+  private capturedPointer: number | undefined;
   private target: Vec2 | undefined;
   private readonly cleanups: (() => void)[] = [];
 
@@ -45,21 +46,38 @@ export class GameInput {
       this.keys.add(event.code);
     });
     on('keyup', event => this.keys.delete(event.code));
-    on('pointermove', event => { this.pointerX = event.clientX; this.pointerY = event.clientY; this.pointerKnown = true; });
-    on('pointerup', event => { if (event.button === 0) this.left = false; if (event.button === 2) this.right = false; });
+    on('pointermove', event => {
+      if (this.capturedPointer !== undefined && event.pointerId !== this.capturedPointer) return;
+      this.pointerX = event.clientX; this.pointerY = event.clientY; this.pointerKnown = true;
+      // Chorded mouse buttons produce pointermove, not a second pointerdown/up.
+      if (event.pointerId === this.capturedPointer) this.updateButtons(event.buttons);
+    });
+    on('pointerup', event => {
+      if (event.pointerId !== this.capturedPointer) return;
+      this.updateButtons(event.buttons);
+      if (event.buttons === 0) this.releasePointer();
+    });
+    on('pointercancel', event => { if (event.pointerId === this.capturedPointer) this.clear(); });
     on('blur', () => { this.clear(); onBlur(); });
     const down = (event: PointerEvent) => {
-      if (this.blocked()) return;
+      if (this.blocked() || (event.button !== 0 && event.button !== 2) || (this.capturedPointer !== undefined && event.pointerId !== this.capturedPointer)) return;
       event.preventDefault();
       this.canvas.focus({ preventScroll: true });
       this.pointerX = event.clientX; this.pointerY = event.clientY; this.pointerKnown = true;
-      if (event.button === 0) { this.left = true; this.leftPressed = true; }
-      if (event.button === 2) { this.right = true; this.rightPressed = true; }
+      this.canvas.setPointerCapture(event.pointerId);
+      this.capturedPointer = event.pointerId;
+      this.updateButtons(event.buttons);
+    };
+    const lostCapture = (event: PointerEvent) => {
+      if (event.pointerId !== this.capturedPointer) return;
+      this.capturedPointer = undefined;
+      if (this.left || this.right) this.clear();
     };
     const context = (event: MouseEvent) => event.preventDefault();
     canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('lostpointercapture', lostCapture);
     canvas.addEventListener('contextmenu', context);
-    this.cleanups.push(() => canvas.removeEventListener('pointerdown', down), () => canvas.removeEventListener('contextmenu', context));
+    this.cleanups.push(() => canvas.removeEventListener('pointerdown', down), () => canvas.removeEventListener('lostpointercapture', lostCapture), () => canvas.removeEventListener('contextmenu', context));
   }
 
   sample(state: GameState): InputFrame {
@@ -96,6 +114,18 @@ export class GameInput {
     return frame;
   }
 
-  clear(): void { this.keys.clear(); this.pressed.clear(); this.left = false; this.right = false; this.leftPressed = false; this.rightPressed = false; this.target = undefined; }
+  private updateButtons(buttons: number): void {
+    const left = (buttons & 1) !== 0; const right = (buttons & 2) !== 0;
+    this.leftPressed ||= left && !this.left; this.rightPressed ||= right && !this.right;
+    this.left = left; this.right = right;
+  }
+
+  private releasePointer(): void {
+    const pointer = this.capturedPointer;
+    this.capturedPointer = undefined;
+    if (pointer !== undefined && this.canvas.hasPointerCapture(pointer)) this.canvas.releasePointerCapture(pointer);
+  }
+
+  clear(): void { this.keys.clear(); this.pressed.clear(); this.left = false; this.right = false; this.leftPressed = false; this.rightPressed = false; this.target = undefined; this.releasePointer(); }
   dispose(): void { this.cleanups.forEach(cleanup => cleanup()); this.clear(); }
 }

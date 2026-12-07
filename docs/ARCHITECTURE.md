@@ -21,6 +21,7 @@ The runtime uses Three.js rather than implementing a graphics API. It has planar
 | Navigation | `src/core/navigation.ts` | Walkability, collision substeps, line-of-sight sampling, cached navigation grids, and A* routing |
 | Math and randomness | `src/core/math.ts` | Small geometry helpers and the serializable Mulberry32 random stream |
 | Items and stats | `src/game/progression.ts` | Item generation, salvage values, experience thresholds, player creation, and one derived-stat calculation path |
+| Portable checkpoint files | `src/platform/checkpoint-files.ts` | Bounded file reads, full isolated simulation validation and supported-version normalization before preview |
 | Save format | `src/game/save.ts` | Encoding and strict, versioned validation before state restoration |
 | Renderer | `src/engine/renderer.ts` | Scene/camera/render pipeline, visual synchronization, effects, quality settings, and graphics lifecycle |
 | World presentation | `src/engine/world.ts`, `world-landmarks.ts` | Materials, instanced architecture, placed realm landmarks, discovery objects, shrines, lights, and the exit portal, derived from the collision layout |
@@ -47,7 +48,9 @@ The intended frame order is:
 5. Synchronize rendering, audio, and HUD with the resulting state.
 6. Render the frame and schedule the next one.
 
-One-shot inputs and held inputs have different semantics. A single interaction should not repeat for every catch-up tick. Focus loss clears held controls; pause and hidden-tab handling avoid unbounded catch-up. Phase changes are explicit: `menu`, `playing`, `paused`, `dead`, `chapter-complete`, and `victory`.
+One-shot inputs and held inputs have different semantics. A single interaction should not repeat for every catch-up tick. Focus loss clears held controls; pause and hidden-tab handling avoid unbounded catch-up. A click destination remains current only while input supplies `moveTarget`: ordinary mouse release preserves it, while attacks, interruption, and pause cancel it. Pointer capture and `event.buttons` reconciliation handle outside releases and button chords. Phase changes are explicit: `menu`, `playing`, `paused`, `dead`, `chapter-complete`, and `victory`.
+
+Graphics context loss suspends rendering and pauses the descent. Restoration keeps an existing menu and requires the player to resume; a premature resume request cannot restart combat. A fatal frame exception cancels future frames and disables automatic/pagehide saves so the last good checkpoint survives the reload action.
 
 ### Determinism boundary
 
@@ -137,6 +140,12 @@ Restoration is **checkpoint-based**. Transient projectiles, effect timers, indiv
 
 Browser storage is a boundary concern: unavailable storage, quota failures, malformed values, and unsupported versions must leave the player able to start a new run. A deliberate new-game action confirms replacement of an existing checkpoint. Browser-local saves belong to the current origin and browser profile; there is no account or cloud synchronization in this pass.
 
+### Portable checkpoint files
+
+The title and pause menus expose Save files. File reads are bounded to 720 KB before allocating their text; the save decoder retains its 180,000-character limit. A separate GameEngine applies the full load contract, including reachable checkpoint and entity positions and supported v1 migration, without touching the live run. The UI previews normalized data and invalidates asynchronous reads when the player closes or changes panels. Only explicit import confirmation applies the serialized candidate, with a second full validation.
+
+Downloads use a JSON Blob and a temporary object URL, which is revoked after the download starts or during application hot disposal. Downloading does not replace browser storage. A confirmed import writes the new checkpoint, refreshes title/scene state, and returns input to the world. If storage rejects the write, the UI clearly reports session-only play and retains the ability to download a portable checkpoint. Save version 2 and the existing storage keys are unchanged.
+
 ## Audio lifecycle
 
 `AudioEngine.unlock()` is called from a user gesture. It creates or resumes the Web Audio context and fails quietly if audio is unavailable. The graph combines restrained ambience and one-shot effects through a compressor and master gain. Volume zero reaches exact silence through a short ramp.
@@ -165,7 +174,9 @@ The `--targeted` mode covers the opened-reliquary route, Chapter V, repeated wor
 
 `tests/presentation.test.ts` checks normalized weights and valid joint indices, finite posed vertices within conservative bounds, death/revival and spell interruption, shared sculpture ownership, independent skeleton texture disposal, and bounded audio scheduling/cleanup. Audio checks use mocks and verify lifecycle behavior; they do not audition the mix or establish browser/device compatibility. Production-pass simulation tests cover physical discovery approaches, one-use reward persistence, item protection, actual relic effects, real version 1 fixtures, corrupt version 2 rejection, and Bellkeeper safe spaces.
 
-The GitHub workflow uses Node.js 24, `npm ci`, the canonical checks, a Playwright Chromium install, and the browser smoke command. It preserves available runtime evidence under `artifacts/` even when validation fails, and uploads a successful build with third-party notices. It does not deploy the game or enable hosting.
+The GitHub workflow uses Node.js 24, `npm ci`, the canonical checks, a Playwright Chromium install, and the browser smoke command. It preserves available runtime evidence under `artifacts/` even when validation fails, and uploads a successful build with third-party notices. The workflow also runs `test:input` (port 4176), `test:release` (port 4177), and `test:pages` (an ephemeral strict static server at `/Endless-Dungeon/`). A successful main push or manual main run uploads that same tested `dist/` as a Pages artifact and deploys through the `github-pages` environment with scoped Pages/OIDC permissions. PRs and other branches validate without publishing. GitHub Pages Source must be configured to GitHub Actions once; no personal access token is required. `PAGES_URL` lets the Pages script verify the deployed URL after publication.
+
+After deployment, a separate read-only job receives the exact URL returned by Pages and runs the project-path browser test against the live game. It checks actual hosted resources and a start/move/save/reload/Continue journey, preserving separate live-site evidence. It does not rebuild or upload another artifact. A failed live verification leaves a visible failed workflow; it does not silently report deployment as verified or replace the published artifact.
 
 The workflow's official actions are pinned to full commit SHAs verified against their upstream tag references when introduced. Updating dependencies or action pins is a deliberate change requiring the same checks as other build work.
 
