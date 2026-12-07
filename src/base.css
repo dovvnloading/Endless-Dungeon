@@ -1,0 +1,19 @@
+#game { position: fixed; inset: 0; overflow: hidden; }
+#world-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: crosshair; }
+#world-canvas:focus-visible { outline: 1px solid #b39a65; outline-offset: -2px; }
+#boot { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 20px; background: #0b1115; color: #c6ac79; font: 500 11px 'Manrope', sans-serif; letter-spacing: .28em; transition: opacity .35s; }
+#boot small { color: #7d8a8a; font-size: 11px; letter-spacing: .025em; }
+#boot .boot-sigil { font: 40px Georgia, serif; color: #d7b979; animation: breathe 1.5s ease-in-out infinite; }
+#boot.ready { opacity: 0; pointer-events: none; }
+.fatal-message { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; padding: 36px; background: #10181e; color: #cbb88f; z-index: 200; }
+.fatal-message h1 { font: 400 30px 'Cinzel', Georgia, serif; margin: 0 0 16px; }
+.fatal-message p { max-width: 540px; font: 14px/1.8 'Manrope', sans-serif; color: #a8b2b1; }
+.fatal-message button { margin: 14px auto 0; padding: 12px 28px; color: #10181e; background: #cbb88f; border: 0; font: 600 12px 'Manrope', sans-serif; cursor: pointer; }
+.world-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.enemy-health { position: absolute; left: -24px; top: -2px; width: 48px; height: 4px; background: #0a0b0ce6; border: 1px solid #36312f; box-shadow: 0 1px 4px #0008; }
+.enemy-health span { display: block; height: 100%; background: #a9755f; }
+.enemy-health.elite { border-color: #a38c51; width: 58px; left: -29px; }
+.enemy-health.elite span { background: #c7a358; }
+.loot-label { position: absolute; left: -100px; top: -16px; width: 200px; text-align: center; font: 500 10px 'Manrope', sans-serif; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
+@keyframes breathe { 50% { opacity: .3; transform: scale(.9); } }
+@media (prefers-reduced-motion: reduce) { #boot .boot-sigil { animation: none; } #boot { transition: none; } }

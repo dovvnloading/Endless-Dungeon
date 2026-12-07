@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const base = 'http://127.0.0.1:4173';
+const evidence = new URL('../artifacts/', import.meta.url);
+await mkdir(evidence, { recursive: true });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let serverOutput = '';
+server.stdout.on('data', data => serverOutput += data);
+server.stderr.on('data', data => serverOutput += data);
+const errors = [];
+const warnings = [];
+const checks = [];
+let browser;
+let page;
+const record = name => { checks.push(name); console.log(`PASS ${name}`); };
+const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
+// Software-rendered capture can outlast Playwright's default on busy CI runners.
+const screenshotTimeout = 90_000;
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Preview server exited: ${serverOutput}`);
+    try { if ((await fetch(base)).ok) { ready = true; break; } } catch { /* Server is still booting. */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(ready, `Production preview did not start: ${serverOutput}`);
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'],
+  });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  await context.addInitScript(() => {
+    if (localStorage.getItem('endless-dungeon:settings:v1') === null) {
+      localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'balanced', volume: 0, reducedMotion: true }));
+    }
+  });
+  page = await context.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text());
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  assert.equal((await snapshot()).phase, 'menu');
+  await page.screenshot({ path: new URL('title.png', evidence).pathname, timeout: screenshotTimeout });
+  record('production title renders and initializes WebGL2');
+
+  await page.getByRole('button', { name: 'Begin the descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().time > 0.15);
+  const first = await snapshot();
+  assert.ok(first.enemies > 0);
+  assert.ok(await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:v1')));
+  await page.screenshot({ path: new URL('gameplay.png', evidence).pathname, timeout: screenshotTimeout });
+  record('new descent spawns a real encounter and writes a checkpoint');
+
+  await page.keyboard.down('KeyD');
+  await waitState(start => { const state = window.__ENDLESS_DUNGEON__.snapshot(); return Math.hypot(state.player.x - start.x, state.player.z - start.z) > 0.6; }, first.player);
+  await page.keyboard.up('KeyD');
+  record('keyboard movement changes the authoritative player position');
+
+  const beforeMove = await snapshot();
+  const destination = await page.evaluate(p => window.__ENDLESS_DUNGEON__.project(p.x - 1.2, p.z - 1.3), beforeMove.player);
+  await page.mouse.click(destination.x, destination.y);
+  await waitState(start => { const state = window.__ENDLESS_DUNGEON__.snapshot(); return Math.hypot(state.player.x - start.x, state.player.z - start.z) > 0.4; }, beforeMove.player);
+  record('ground click routes the player through the navigation system');
+
+  await page.keyboard.press('KeyQ');
+  await waitState(() => { const state = window.__ENDLESS_DUNGEON__.snapshot(); return state.player.cooldowns.nova > 0 && state.player.mana < 90; });
+  await page.keyboard.press('Space');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.dodge > 0);
+  record('nova consumes ember and dodge starts its real cooldown');
+
+  await page.keyboard.press('KeyI');
+  await page.getByRole('heading', { name: 'The Ashwarden', exact: true }).waitFor();
+  const pausedTime = (await snapshot()).time;
+  await page.waitForTimeout(350);
+  assert.equal((await snapshot()).time, pausedTime);
+  assert.equal((await snapshot()).phase, 'paused');
+  await page.screenshot({ path: new URL('equipment.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  record('equipment is real, modal input pauses simulation, and Escape resumes');
+
+  await page.keyboard.press('KeyT');
+  await page.getByRole('heading', { name: 'The living ember', exact: true }).waitFor();
+  assert.equal(await page.locator('.ed-talent-card').count(), 9);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyJ');
+  assert.equal(await page.locator('.ed-chapter-tab').count(), 7);
+  await page.screenshot({ path: new URL('chronicle.png', evidence).pathname, timeout: screenshotTimeout });
+  await page.keyboard.press('Escape');
+  record('talents and all seven chapter entries are reachable');
+
+  await page.keyboard.press('Escape');
+  await page.locator('[data-action="settings"]').filter({ visible: true }).click();
+  await page.locator('#ed-quality').selectOption('low');
+  await page.locator('#ed-reduced-motion').check();
+  const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('endless-dungeon:settings:v1')));
+  assert.equal(settings.quality, 'low'); assert.equal(settings.reducedMotion, true);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.screenshot({ path: new URL('settings-1280.png', evidence).pathname, timeout: screenshotTimeout });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.keyboard.press('Escape');
+  record('quality and reduced motion settings persist; smaller desktop layout fits');
+
+  await page.keyboard.press('Escape');
+  await page.locator('[data-action="quit"]').filter({ visible: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
+  await page.getByRole('button', { name: 'Begin a new descent', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep my descent', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  assert.equal((await snapshot()).chapter, 0);
+  record('return to title preserves the save; new game is protected; continue restores it');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  record('checkpoint survives a full page reload');
+
+  assert.deepEqual(errors, [], `Runtime errors: ${errors.join('\n')}`);
+  record('no page exceptions or WebGL shader errors');
+  await writeFile(new URL('smoke-report.json', evidence), JSON.stringify({ passed: true, checks, warnings, errors, browser: browser.version(), renderPreset: 'balanced then low', renderer: 'software SwiftShader; functional evidence, not a hardware performance benchmark', finalSnapshot: await snapshot() }, null, 2));
+} catch (error) {
+  if (page) await page.screenshot({ path: new URL('failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
+  await writeFile(new URL('smoke-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, failure: String(error), serverOutput }, null, 2));
+  throw error;
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+}
