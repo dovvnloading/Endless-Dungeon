@@ -16,6 +16,13 @@ const checks = [];
 let browser;
 let page;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
+const observePage = page => {
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text());
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+};
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
 // Software-rendered capture can outlast Playwright's default on busy CI runners.
@@ -41,11 +48,7 @@ try {
     }
   });
   page = await context.newPage();
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => {
-    if (message.type() === 'error') errors.push(message.text());
-    if (message.type() === 'warning') warnings.push(message.text());
-  });
+  observePage(page);
   await page.goto(base, { waitUntil: 'networkidle' });
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
   await page.locator('#boot').waitFor({ state: 'detached' });
@@ -189,16 +192,37 @@ try {
   // A generated checkpoint exercises the twelve production meshes and their inventory
   // portraits through the normal load path. This is a fixture, not an earned playthrough.
   const equipmentFixture = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'scripts/starter-review-fixture.ts'], { encoding: 'utf8' }));
-  await page.evaluate(serialized => {
-    localStorage.setItem('endless-dungeon:checkpoint:v1', serialized);
-    localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'balanced', volume: 0, reducedMotion: true }));
-  }, equipmentFixture.save);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.reload({ waitUntil: 'networkidle' });
+  // The previous live page saves on pagehide, visibilitychange, and during play.
+  // Writing a fixture into its localStorage before reload races those real saves.
+  // Close that session and seed a fresh isolated browser context before boot instead.
+  await context.close();
+  const reviewContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1,
+    storageState: { cookies: [], origins: [{ origin: base, localStorage: [
+      { name: 'endless-dungeon:checkpoint:v1', value: equipmentFixture.save },
+      { name: 'endless-dungeon:settings:v1', value: JSON.stringify({ quality: 'balanced', volume: 0, reducedMotion: true }) },
+    ] }] },
+  });
+  page = await reviewContext.newPage();
+  observePage(page);
+  await page.goto(base, { waitUntil: 'networkidle' });
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  assert.equal((await snapshot()).phase, 'menu');
+  assert.equal(await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:v1')), equipmentFixture.save,
+    'the exact starter fixture must still be present after boot and before Continue');
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
-  await page.waitForFunction(() => document.querySelectorAll('.loot-label').length === 12, null, { timeout: 45_000 });
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('.loot-label').length === 12, null, { timeout: 45_000 });
+  } catch (error) {
+    console.error('Starter fixture ground-label mismatch:', {
+      actual: await page.locator('.loot-label').allTextContents(),
+      expected: equipmentFixture.names,
+      state: await snapshot(),
+      errors,
+    });
+    throw error;
+  }
   assert.deepEqual((await page.locator('.loot-label').allTextContents()).sort(), equipmentFixture.names.slice().sort());
   await page.screenshot({ path: new URL('starter-loot-world.png', evidence).pathname, timeout: screenshotTimeout });
   await page.keyboard.press('KeyI');
