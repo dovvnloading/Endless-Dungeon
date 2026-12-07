@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { spawn, execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
-import { assertModalFocusLoop } from './ui-browser-helpers.mjs';
+import { assertFullyVisible, assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
 const suite = process.argv[2] ?? 'all';
 assert.ok(['all', '--baseline-only', '--starter-only'].includes(suite), 'Unknown browser suite: ' + suite);
@@ -80,7 +80,9 @@ try {
       'I / T / J', '↑↓ / HOME / END', 'ESC',
     ], 'the guide must document every gameplay, panel, and pack-navigation control');
     assert.equal(await page.locator('[data-node="menu"]').evaluate(node => node.inert), true);
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-action') === 'toggle-guide');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-focus-key') === 'guide-intro');
+    await assertFullyVisible(page.locator('[data-focus-key="guide-intro"]'), 'initial guide reading focus');
+    assert.equal(await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop), 0, 'the guide must open at its introduction');
     await assertModalFocusLoop(page);
     await page.keyboard.press('Escape');
     assert.equal((await snapshot()).phase, 'menu');
@@ -122,6 +124,7 @@ try {
     await page.getByRole('button', { name: 'Hide field notes', exact: true }).scrollIntoViewIfNeeded();
     const guideScroll = await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop);
     await page.getByRole('button', { name: 'Hide field notes', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), 'toggle-guide');
     assert.equal(await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop), guideScroll);
     await page.getByRole('button', { name: 'Show field notes', exact: true }).click();
     await page.keyboard.press('Escape');

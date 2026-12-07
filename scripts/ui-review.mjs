@@ -208,8 +208,14 @@ try {
   await assertPanel('Settings');
   await capture('settings-1440');
   record('named settings controls remain reachable at 1280; keyboard range endpoints apply and persist; modal Tab wraps safely');
-  await panelAction('guide').click();
+  const guideLink = panelAction('guide');
+  await guideLink.scrollIntoViewIfNeeded();
+  const settingsScroll = await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop);
+  await guideLink.click();
   await assertPanel('How to play');
+  await waitState(() => document.activeElement?.dataset.focusKey === 'guide-intro');
+  await assertFullyVisible(page.locator('[data-focus-key="guide-intro"]'), 'nested guide reading focus');
+  assert.equal(await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop), 0, 'the nested guide must open at its introduction');
   await page.keyboard.press('KeyQ');
   await page.keyboard.press('KeyD');
   await rendered();
@@ -218,9 +224,12 @@ try {
   await page.keyboard.press('Escape');
   await assertPanel('Settings');
   await waitState(() => document.activeElement?.dataset.action === 'guide');
+  assert.equal(await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop), settingsScroll, 'Back must restore the parent settings scroll position');
+  await assertFullyVisible(guideLink, 'restored settings guide link');
   await panelAction('back').click();
   await assertPanel('Paused');
   await waitState(() => document.activeElement?.dataset.action === 'settings');
+  await assertFullyVisible(panelAction('settings'), 'restored pause settings control');
   assert.equal((await snapshot()).time, paused.time);
   await panelAction('settings').click();
   await panelAction('guide').click();

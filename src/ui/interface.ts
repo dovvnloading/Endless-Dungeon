@@ -90,7 +90,7 @@ export class GameUI {
   private readonly actions: UIActions;
   private state: GameState | null = null;
   private panel: Panel | null = null;
-  private panelTrail: { panel: Panel; focusKey?: string; action?: string }[] = [];
+  private panelTrail: { panel: Panel; focusKey?: string; action?: string; scrollTop: number }[] = [];
   private checkpointSummary: CheckpointSummary | null = null;
   private resumeOnClose = false;
   private previousFocus: HTMLElement | null = null;
@@ -490,7 +490,10 @@ export class GameUI {
     if (source && source !== panel && navigation === 'forward'
       && (source === 'pause' || (source === 'settings' && panel === 'guide'))) {
       const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      this.panelTrail.push({ panel: source, focusKey: active?.dataset.focusKey, action: active?.dataset.action });
+      this.panelTrail.push({
+        panel: source, focusKey: active?.dataset.focusKey, action: active?.dataset.action,
+        scrollTop: this.node('dialog').querySelector<HTMLElement>('.ed-dialog-content')?.scrollTop ?? 0,
+      });
     }
     if (panel !== this.panel) this.clearSaveImport();
     if (!this.panel) {
@@ -517,11 +520,17 @@ export class GameUI {
     this.openPanel(previous.panel, 'back');
     requestAnimationFrame(() => {
       if (this.panel !== previous.panel) return;
-      const controls = [...this.node('dialog').querySelectorAll<HTMLElement>('[data-focus-key], [data-action]')];
+      const dialog = this.node('dialog');
+      const content = dialog.querySelector<HTMLElement>('.ed-dialog-content');
+      if (content) content.scrollTop = previous.scrollTop;
+      const controls = [...dialog.querySelectorAll<HTMLElement>('[data-focus-key], [data-action]')];
       const target = controls.find(control => previous.focusKey
         ? control.dataset.focusKey === previous.focusKey
         : previous.action && control.dataset.action === previous.action);
-      if (target && this.canFocus(target)) target.focus({ preventScroll: true });
+      if (target && this.canFocus(target)) {
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     });
   }
 
@@ -541,7 +550,9 @@ export class GameUI {
       ? dialog.querySelector<HTMLElement>('.ed-item-card.ed-selected')
       : this.panel === 'talents'
         ? dialog.querySelector<HTMLElement>('[data-action="talent"]:not([disabled])')
-        : null;
+        : this.panel === 'guide'
+          ? dialog.querySelector<HTMLElement>('[data-focus-key="guide-intro"]')
+          : null;
     if (preferred && this.canFocus(preferred)) return preferred;
     return (content ? this.focusableWithin(content)[0] : undefined)
       ?? dialog.querySelector<HTMLElement>('.ed-panel-nav [aria-current="page"]')
@@ -757,7 +768,7 @@ export class GameUI {
   }
 
   private guide(): string {
-    return `<div class="ed-guide-intro"><span class="ed-guide-sigil">${icon('sigil')}</span><p>You are the Ashwarden. Follow the cathedral path, recover its fire, and descend through seven chapters.</p></div>
+    return `<div class="ed-guide-intro"><span class="ed-guide-sigil">${icon('sigil')}</span><p tabindex="-1" data-focus-key="guide-intro">You are the Ashwarden. Follow the cathedral path, recover its fire, and descend through seven chapters.</p></div>
       <div class="ed-guide-layout"><section class="ed-guide-journey" aria-labelledby="ed-guide-route"><h3 id="ed-guide-route">Your first descent</h3><ol class="ed-guide-steps">
         <li><span>01</span><div><strong>Leave the Last Hearth</strong><p>Practice moving in the safe arrival. Approach the nearby lectern and press <kbd>E</kbd> to recover a memory, then follow the inlaid path toward the nave.</p></div></li>
         <li><span>02</span><div><strong>Kindle three ward-seals</strong><p>Diamonds on the map mark wards. Defeat their guardians, approach each ward, and press <kbd>E</kbd>. A bound ward becomes your checkpoint.</p></div></li>
