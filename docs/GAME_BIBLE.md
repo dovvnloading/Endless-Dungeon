@@ -79,7 +79,7 @@ Each chapter must have a recognizable spatial landmark, a distinct palette and m
 
 ### First-pass chapter structure
 
-The compact campaign proves the complete progression loop. A chapter establishes a safe arrival point, presents readable local objectives, leads through combat and rewards, resolves a boss encounter, and permits onward travel. The intended encounter framework uses local wards or braziers to pace exploration before a boss and one Ember Seal earned at the chapter climax. If the implementation simplifies this structure, release notes must describe that honestly.
+The compact campaign proves the complete progression loop. A chapter establishes a safe arrival point, presents readable local objectives, leads through combat and rewards, resolves a boss encounter, and permits onward travel. **Three local ward-seals** pace exploration and combat before unlocking the boss. Defeating the boss activates the exit; approaching it and pressing **E** advances to the next chapter. One of the seven great **Ember Seals** is the narrative reward at each chapter climax. If the implementation simplifies this structure, release notes must describe that honestly.
 
 Progression gates must be functional. A chapter label alone does not count as a playable chapter. At minimum the first pass requires a distinct chapter configuration, reachable objectives, a completable encounter sequence, an identifiable boss, a reward, and a reliable transition. Production will replace repetitive staging with authored routes and systemic variations.
 
@@ -126,7 +126,7 @@ Bosses are encounters with readable loops, not simply larger health pools. Phase
 
 ### First-pass progression
 
-Experience produces levels and bounded improvements. Passive choices support at least several different priorities—for example damage, resilience, resource economy, and movement—while keeping calculations visible. The player can inspect equipped items and compare relevant statistics before changing them.
+Experience produces levels and bounded improvements. Passive choices have explicit talent ranks and support several different priorities—for example damage, resilience, resource economy, and movement—while keeping calculations visible. The first equipment slots are **weapon, armor, and relic**. The player can inspect equipped items and compare relevant statistics before changing them. Unequipped items can be salvaged for gold; an item that remains equipped must never be removed by a bulk salvage action.
 
 Loot uses clear rarity treatments, item names, and useful differences. A higher rarity is a distribution of possibilities, not an unconditional upgrade. The first pass should prefer a small comprehensible item model to a large collection of nonfunctional affix text.
 
@@ -142,7 +142,7 @@ Damage, health, experience, rewards, and affixes must be data-driven. No item ma
 
 ### Failure and recovery
 
-Death must provide an understandable route back into play. The first pass uses checkpoint recovery and retains validated progression according to its documented save policy. Avoid severe economic loss while encounter balance is still experimental. Production penalties are a later design decision, supported by playtesting rather than genre habit.
+Death must provide an understandable route back into play. The first pass uses checkpoint recovery and automatic saves at documented checkpoints, retaining validated progression according to its save policy. Avoid severe economic loss while encounter balance is still experimental. Production penalties are a later design decision, supported by playtesting rather than genre habit.
 
 ## 6. Visual and audio direction
 
