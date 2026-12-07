@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const base = 'http://127.0.0.1:4177';
 const alternateOrigin = 'http://localhost:4177';
@@ -43,8 +44,8 @@ async function open(context, url = base, expectedError) {
     if (expectedError?.test(message.text())) expectedFaults.push(message.text());
     else errors.push(message.text());
   });
-  await page.goto(url, { waitUntil: 'networkidle' });
-  if (!expectedError) await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await navigateDocument(page, url);
+  if (!expectedError) await waitForGameReady(page);
 }
 
 async function upload(content, name = 'checkpoint.json') {
@@ -139,8 +140,8 @@ try {
   assert.equal(imported.chapter, payload.chapter);
   assert.equal(await page.locator('[role="dialog"]').filter({ visible: true }).count(), 0);
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'world-canvas');
-  await page.reload({ waitUntil: 'networkidle' });
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await navigateDocument(page);
+  await waitForGameReady(page);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   const continued = await snapshot();
@@ -263,17 +264,17 @@ try {
     };
   }, { key: saveKey, value: exported });
   await open(midRunFailureContext, base, /Game frame failed:.*Deliberate release-test mid-run render fault/s);
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await waitForGameReady(page);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(time => window.__ENDLESS_DUNGEON__.snapshot().time > time + 0.15, payload.time);
   const goodCheckpoint = await stored();
   await page.evaluate(() => { window.__releaseForceFault = true; });
   await page.getByText(/The game could not continue drawing the scene/).waitFor();
   assert.equal(await stored(), goodCheckpoint);
-  const reloaded = page.waitForEvent('domcontentloaded');
+  const reloaded = page.waitForNavigation({ waitUntil: 'commit', timeout: 30_000 });
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await reloaded;
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  assert.ok((await reloaded)?.ok(), 'Recovery reload must return a successful HTTP navigation response.');
+  await waitForGameReady(page);
   assert.equal(await stored(), goodCheckpoint, 'pagehide after a fatal frame must not overwrite the last good checkpoint');
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');

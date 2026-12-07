@@ -355,6 +355,7 @@ test('rewards from enemies beside pillars are snapped onto collectible floor', (
   advance(game, 0.4, { lance: true, aimX: enemy.x, aimZ: enemy.z });
   const item = game.state.loot.find(drop => drop.kind === 'item');
   assert.ok(item);
+  assert.ok(item.item?.assetId, 'an opening elite drops a real authored equipment family');
   for (const drop of game.state.loot) assert.ok(isWalkable(game.state.world, drop.x, drop.z, 0.12));
   const path = findPath(game.state.world, game.state.player, item);
   assert.ok(path.length > 0);

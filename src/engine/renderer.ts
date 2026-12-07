@@ -18,6 +18,8 @@ import type { AreaEffect, Enemy, GameEvent, GameState, LootDrop, Player, Vec2, W
 import { ActorFactory, type ActorVisual } from './actors';
 import { WorldVisual } from './world';
 import { hash3 } from './voxel';
+import { StarterAssetFactory } from './starter-sculpt';
+import { starterArt } from '../game/starter-items';
 
 export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean; cameraShake: number; cameraZoom: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; maxLife: number; size: number; color: Color }
@@ -52,6 +54,7 @@ export class DungeonRenderer {
   private readonly rayPoint = new Vector3();
   private readonly projectPoint = new Vector3();
   private readonly factory = new ActorFactory();
+  private readonly starterAssets = new StarterAssetFactory();
   private readonly actors = new Map<number, ActorVisual>();
   private readonly actorStates = new Map<number, Player | Enemy>();
   private readonly corpses: { visual: ActorVisual; actor: Enemy; age: number }[] = [];
@@ -393,10 +396,18 @@ export class DungeonRenderer {
   private makeLoot(drop: LootDrop): Group {
     const group = new Group();
     const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
-    const object = new Mesh(this.lootGeometry, new MeshBasicMaterial({ color }));
-    object.position.y = 0.16;
-    object.rotation.y = 0.4;
-    group.add(object);
+    const definition = drop.item && starterArt(drop.item);
+    if (definition) {
+      const object = this.starterAssets.create(definition.id);
+      object.rotation.z = 0.45 + (drop.id % 7) * 0.19;
+      group.add(object);
+    } else {
+      // Legacy and later generic loot retains the familiar marker.
+      const object = new Mesh(this.lootGeometry, new MeshBasicMaterial({ color }));
+      object.position.y = 0.16;
+      object.rotation.y = 0.4;
+      group.add(object);
+    }
     if (drop.kind === 'item') {
       const material = new MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, blending: AdditiveBlending, side: DoubleSide });
       const beam = new Mesh(this.beamGeometry, material);
@@ -424,7 +435,9 @@ export class DungeonRenderer {
 
   private disposeLoot(group: Group): void {
     const materials = new Set<Material>();
-    group.children.forEach(child => materials.add((child as Mesh).material as Material));
+    group.children.forEach(child => {
+      if (!child.userData.sharedStarterSurface) materials.add((child as Mesh).material as Material);
+    });
     materials.forEach(material => material.dispose());
     this.scene.remove(group);
   }
@@ -555,6 +568,7 @@ export class DungeonRenderer {
     this.effects.forEach(effect => this.disposeEffect(effect));
     this.projectiles.forEach(mesh => (mesh.material as Material).dispose());
     this.loot.forEach(group => this.disposeLoot(group));
+    this.starterAssets.dispose();
     for (const geometry of [this.projectileGeometry, this.ringGeometry, this.discGeometry, this.lootGeometry, this.beamGeometry, this.dust.geometry, this.particleMesh.geometry, this.cursor.geometry]) geometry.dispose();
     for (const object of [this.dust, this.particleMesh, this.cursor]) (object.material as Material).dispose();
     this.environmentTarget.dispose();
