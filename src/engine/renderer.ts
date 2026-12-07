@@ -1,0 +1,530 @@
+import {
+  ACESFilmicToneMapping, AdditiveBlending, AmbientLight, BoxGeometry, BufferGeometry,
+  Color, DirectionalLight, DoubleSide, Float32BufferAttribute, FogExp2, Group,
+  HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PCFShadowMap,
+  PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Points, PointsMaterial,
+  Raycaster, RingGeometry, Scene, SphereGeometry, SRGBColorSpace,
+  Vector2, Vector3, WebGLRenderer, type Material,
+} from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CHAPTERS, RARITY_COLORS } from '../game/content';
+import type { AreaEffect, Enemy, GameEvent, GameState, LootDrop, Vec2, WorldLayout } from '../game/types';
+import { ActorFactory, type ActorVisual } from './actors';
+import { WorldVisual } from './world';
+import { hash3 } from './voxel';
+
+export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; maxLife: number; size: number; color: Color }
+interface EffectVisual { group: Group; material: MeshBasicMaterial; fillMaterial: MeshBasicMaterial; fill: Mesh; ownedGeometry: BufferGeometry[] }
+
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.002 } },
+  vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float time;uniform float grain;varying vec2 vUv;
+  void main(){vec4 c=texture2D(tDiffuse,vUv);float d=distance(vUv,vec2(.5));c.rgb*=1.-smoothstep(.27,.76,d)*.22;
+  float n=fract(sin(dot(vUv+fract(time*.01),vec2(12.9898,78.233)))*43758.5453);c.rgb+=(n-.5)*grain;gl_FragColor=c;}`,
+};
+
+/** A bounded WebGL presentation layer. Simulation has no dependency on this class. */
+export class DungeonRenderer {
+  readonly renderer: WebGLRenderer;
+  readonly scene = new Scene();
+  readonly camera: PerspectiveCamera;
+  readonly canvas: HTMLCanvasElement;
+  private readonly composer: EffectComposer;
+  private readonly bloom: UnrealBloomPass;
+  private readonly ssao: SSAOPass;
+  private readonly grade: ShaderPass;
+  private readonly output: OutputPass;
+  private readonly sunlight: DirectionalLight;
+  private readonly fillLight: DirectionalLight;
+  private readonly raycaster = new Raycaster();
+  private readonly pointer = new Vector2();
+  private readonly ground = new Plane(new Vector3(0, 1, 0), 0);
+  private readonly target = new Vector3();
+  private readonly rayPoint = new Vector3();
+  private readonly projectPoint = new Vector3();
+  private readonly factory = new ActorFactory();
+  private readonly actors = new Map<number, ActorVisual>();
+  private readonly effects = new Map<number, EffectVisual>();
+  private readonly projectiles = new Map<number, Mesh>();
+  private readonly loot = new Map<number, Group>();
+  private readonly labels = new Map<string, HTMLElement>();
+  private readonly labelsRoot: HTMLDivElement;
+  private world: WorldVisual | null = null;
+  private worldReference: WorldLayout | null = null;
+  private settings: RenderSettings;
+  private width = 1;
+  private height = 1;
+  private totalTime = 0;
+  private currentPhase = '';
+  private shake = 0;
+  private readonly dust: Points;
+  private readonly cursor: Mesh;
+  private cursorPoint: Vec2 | null = null;
+  private readonly particleMesh: InstancedMesh;
+  private readonly particles: Particle[];
+  private particleCursor = 0;
+  private readonly transform = new Object3D();
+  private readonly projectileGeometry = new SphereGeometry(0.14, 6, 4);
+  private readonly ringGeometry = new RingGeometry(0.94, 1, 64);
+  private readonly discGeometry = new RingGeometry(0, 1, 64);
+  private readonly lootGeometry = new BoxGeometry(0.27, 0.17, 0.2);
+  private readonly beamGeometry = new PlaneGeometry(0.1, 2.5);
+  private readonly environmentTarget;
+  private readonly resizeHandler = () => this.resize();
+  private readonly contextLostHandler: (event: Event) => void;
+  private readonly contextRestoredHandler: () => void;
+
+  constructor(container: HTMLElement, settings: RenderSettings, onContextLost: (lost: boolean) => void) {
+    this.settings = settings;
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.canvas = this.renderer.domElement;
+    this.canvas.setAttribute('aria-label', 'The Hollow Crown. Use WASD to move; mouse to aim.');
+    this.canvas.setAttribute('tabindex', '0');
+    this.canvas.id = 'world-canvas';
+    container.append(this.canvas);
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.info.autoReset = false;
+    this.scene.background = new Color(0x10181e);
+    this.scene.fog = new FogExp2(0x10181e, 0.021);
+    this.camera = new PerspectiveCamera(39, 1, 0.15, 180);
+    this.camera.position.set(24, 27, 32);
+    this.camera.lookAt(0, 0, 0);
+
+    const pmrem = new PMREMGenerator(this.renderer);
+    const studio = new RoomEnvironment();
+    this.environmentTarget = pmrem.fromScene(studio, 0.05);
+    this.scene.environment = this.environmentTarget.texture;
+    this.scene.environmentIntensity = 0.34;
+    studio.dispose();
+    pmrem.dispose();
+    this.scene.add(new HemisphereLight(0xb7ced7, 0x18202b, 1.55));
+    this.scene.add(new AmbientLight(0x6c8196, 0.2));
+    this.sunlight = new DirectionalLight(0xc4dbe7, 3.6);
+    this.sunlight.position.set(-12, 28, -7);
+    this.sunlight.castShadow = true;
+    Object.assign(this.sunlight.shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 1, far: 75 });
+    this.sunlight.shadow.normalBias = 0.035;
+    this.sunlight.shadow.bias = -0.00015;
+    this.scene.add(this.sunlight, this.sunlight.target);
+    this.fillLight = new DirectionalLight(0xe9bd85, 0.8);
+    this.fillLight.position.set(16, 8, 18);
+    this.scene.add(this.fillLight);
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.ssao = new SSAOPass(this.scene, this.camera, 1, 1, 12);
+    this.ssao.kernelRadius = 0.85;
+    this.ssao.minDistance = 0.002;
+    this.ssao.maxDistance = 0.035;
+    this.composer.addPass(this.ssao);
+    this.bloom = new UnrealBloomPass(new Vector2(1, 1), 0.32, 0.6, 0.95);
+    this.composer.addPass(this.bloom);
+    this.grade = new ShaderPass(GRADE);
+    this.composer.addPass(this.grade);
+    this.output = new OutputPass();
+    this.composer.addPass(this.output);
+
+    const dustPositions: number[] = [];
+    for (let i = 0; i < 260; i++) dustPositions.push((hash3(i, 3, 7) - 0.5) * 50, hash3(i, 4, 7) * 9, (hash3(i, 5, 7) - 0.5) * 50);
+    const dustGeometry = new BufferGeometry();
+    dustGeometry.setAttribute('position', new Float32BufferAttribute(dustPositions, 3));
+    this.dust = new Points(dustGeometry, new PointsMaterial({ color: 0xadb9bc, size: 0.035, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.scene.add(this.dust);
+    const cursorMaterial = new MeshBasicMaterial({ color: 0xe4c58c, transparent: true, opacity: 0.48, side: DoubleSide, depthWrite: false });
+    this.cursor = new Mesh(new RingGeometry(0.29, 0.32, 4), cursorMaterial);
+    this.cursor.rotation.x = -Math.PI / 2;
+    this.cursor.position.y = 0.05;
+    this.scene.add(this.cursor);
+
+    this.particles = Array.from({ length: 360 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, size: 0.05, color: new Color() }));
+    this.particleMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), this.particles.length);
+    this.particleMesh.frustumCulled = false;
+    this.particleMesh.instanceMatrix.setUsage(35048); // DYNAMIC_DRAW
+    this.scene.add(this.particleMesh);
+    this.labelsRoot = document.createElement('div');
+    this.labelsRoot.className = 'world-labels';
+    this.labelsRoot.setAttribute('aria-hidden', 'true');
+    container.append(this.labelsRoot);
+    this.contextLostHandler = (event) => { event.preventDefault(); onContextLost(true); };
+    this.contextRestoredHandler = () => onContextLost(false);
+    this.canvas.addEventListener('webglcontextlost', this.contextLostHandler);
+    this.canvas.addEventListener('webglcontextrestored', this.contextRestoredHandler);
+    window.addEventListener('resize', this.resizeHandler);
+    this.setSettings(settings);
+  }
+
+  setSettings(settings: RenderSettings): void {
+    this.settings = { ...settings };
+    const quality = settings.quality;
+    this.ssao.enabled = quality === 'high';
+    this.bloom.enabled = quality !== 'low';
+    this.grade.uniforms.grain.value = settings.reducedMotion ? 0 : 0.002;
+    const shadowSize = quality === 'high' ? 2048 : quality === 'balanced' ? 1024 : 512;
+    if (this.sunlight.shadow.mapSize.x !== shadowSize) {
+      this.sunlight.shadow.mapSize.set(shadowSize, shadowSize);
+      this.sunlight.shadow.map?.dispose();
+      this.sunlight.shadow.map = null;
+    }
+    this.resize();
+  }
+
+  private resize(): void {
+    this.width = Math.max(1, window.innerWidth);
+    this.height = Math.max(1, window.innerHeight);
+    const scale = this.settings.quality === 'low' ? 0.75 : this.settings.quality === 'balanced' ? 1 : 1.25;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * scale);
+    this.renderer.setSize(this.width, this.height);
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(this.width, this.height);
+  }
+
+  groundPoint(clientX: number, clientY: number): Vec2 | null {
+    this.pointer.set((clientX / this.width) * 2 - 1, -(clientY / this.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    if (!this.raycaster.ray.intersectPlane(this.ground, this.rayPoint)) return null;
+    this.cursorPoint = { x: this.rayPoint.x, z: this.rayPoint.z };
+    return this.cursorPoint;
+  }
+
+  project(x: number, z: number, y = 1.5): { x: number; y: number; visible: boolean } {
+    this.projectPoint.set(x, y, z).project(this.camera);
+    return { x: (this.projectPoint.x * 0.5 + 0.5) * this.width, y: (-this.projectPoint.y * 0.5 + 0.5) * this.height, visible: this.projectPoint.z > -1 && this.projectPoint.z < 1 && Math.abs(this.projectPoint.x) < 1.1 && Math.abs(this.projectPoint.y) < 1.1 };
+  }
+
+  private loadWorld(state: GameState): void {
+    if (this.world) { this.scene.remove(this.world.group); this.world.dispose(); }
+    for (const actor of this.actors.values()) { this.scene.remove(actor.group); actor.dispose(); }
+    this.actors.clear();
+    for (const effect of this.effects.values()) this.disposeEffect(effect);
+    this.effects.clear();
+    for (const projectile of this.projectiles.values()) { this.scene.remove(projectile); (projectile.material as Material).dispose(); }
+    this.projectiles.clear();
+    for (const loot of this.loot.values()) this.disposeLoot(loot);
+    this.loot.clear();
+    for (const label of this.labels.values()) label.remove();
+    this.labels.clear();
+    this.particles.forEach(p => p.life = 0);
+    this.world = new WorldVisual(state.world, CHAPTERS[state.chapter]);
+    this.worldReference = state.world;
+    this.scene.add(this.world.group);
+    const chapter = CHAPTERS[state.chapter];
+    (this.scene.background as Color).setHex(chapter.palette.fog);
+    (this.scene.fog as FogExp2).color.setHex(chapter.palette.fog);
+    this.sunlight.color.setHex(chapter.palette.light);
+    this.fillLight.color.setHex(chapter.palette.emissive).lerp(new Color(0xffffff), 0.65);
+    this.target.set(state.player.x, 0, state.player.z);
+    this.renderer.renderLists.dispose();
+  }
+
+  render(state: GameState, dt: number): void {
+    if (this.worldReference !== state.world) this.loadWorld(state);
+    this.totalTime += dt;
+    const motion = !this.settings.reducedMotion;
+    const menu = state.phase === 'menu';
+    const changedPhase = this.currentPhase !== state.phase;
+    this.currentPhase = state.phase;
+    const desired = menu ? new Vector3(1, 0.5, 1) : new Vector3(state.player.x, 0.4, state.player.z - 0.8);
+    // Start every phase at its intended composition; easing into the title from
+    // the player's location can sweep the camera behind foreground masonry.
+    if (changedPhase) this.target.copy(desired);
+    else this.target.lerp(desired, 1 - Math.exp(-dt * (menu ? 1.3 : 7)));
+    const orbit = menu && motion ? Math.sin(this.totalTime * 0.055) * 2 : 0;
+    const distance = menu ? 1.12 : 0.95;
+    this.camera.position.set(this.target.x + (18.5 + orbit) * distance, this.target.y + 24 * distance, this.target.z + (21 - orbit) * distance);
+    this.shake = Math.max(0, this.shake - dt * 0.7);
+    if (motion && this.shake > 0 && state.phase === 'playing') {
+      this.camera.position.x += Math.sin(this.totalTime * 107) * this.shake;
+      this.camera.position.z += Math.cos(this.totalTime * 83) * this.shake;
+    }
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld();
+    this.sunlight.position.set(this.target.x - 14, 29, this.target.z - 12);
+    this.sunlight.target.position.set(this.target.x, 0, this.target.z);
+    this.sunlight.target.updateMatrixWorld();
+    this.world!.update(this.totalTime, motion, this.target.x, this.target.z);
+    this.dust.position.set(this.target.x, motion ? Math.sin(this.totalTime * 0.09) * 1.5 : 0, this.target.z);
+    this.dust.rotation.y = motion ? this.totalTime * 0.003 : 0;
+    this.cursor.visible = !menu && state.phase === 'playing' && this.cursorPoint !== null;
+    if (this.cursorPoint) this.cursor.position.set(this.cursorPoint.x, 0.05, this.cursorPoint.z);
+    this.syncActors(state, dt);
+    this.syncEffects(state);
+    this.syncProjectiles(state);
+    this.syncLoot(state);
+    this.updateParticles(dt);
+    this.updateLabels(state);
+    this.grade.uniforms.time.value = motion ? this.totalTime : 0;
+    this.renderer.info.reset();
+    this.composer.render(dt);
+  }
+
+  private syncActors(state: GameState, dt: number): void {
+    const alive = new Set<number>();
+    for (const actor of [state.player, ...state.enemies]) {
+      alive.add(actor.id);
+      let visual = this.actors.get(actor.id);
+      if (!visual) {
+        visual = this.factory.create(actor.kind);
+        this.actors.set(actor.id, visual);
+        this.scene.add(visual.group);
+      }
+      visual.update(actor, dt, this.totalTime, !this.settings.reducedMotion);
+      visual.group.visible = actor.hp > 0 || actor.kind === 'player';
+    }
+    for (const [id, visual] of this.actors) if (!alive.has(id)) {
+      this.scene.remove(visual.group);
+      visual.dispose();
+      this.actors.delete(id);
+    }
+  }
+
+  private makeEffect(effect: AreaEffect): EffectVisual {
+    const group = new Group();
+    const material = new MeshBasicMaterial({ color: effect.color, transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const fillMaterial = new MeshBasicMaterial({ color: effect.color, transparent: true, opacity: 0.06, depthWrite: false, side: DoubleSide });
+    const isArc = effect.arc > 0 && effect.arc < Math.PI * 1.98;
+    const inner = Math.max(0, Math.min(0.93, effect.innerRadius / Math.max(0.001, effect.radius)));
+    const ownedGeometry: BufferGeometry[] = [];
+    const outlineGeometry = isArc ? new RingGeometry(0.91, 1, 40, 1, -Math.PI / 2 - effect.arc / 2, effect.arc) : this.ringGeometry;
+    const fillGeometry = isArc ? new RingGeometry(inner, 1, 40, 1, -Math.PI / 2 - effect.arc / 2, effect.arc) : inner > 0 ? new RingGeometry(inner, 1, 64) : this.discGeometry;
+    if (isArc) ownedGeometry.push(outlineGeometry, fillGeometry);
+    else if (inner > 0) ownedGeometry.push(fillGeometry);
+    const outline = new Mesh(outlineGeometry, material);
+    const fill = new Mesh(fillGeometry, fillMaterial);
+    outline.rotation.x = fill.rotation.x = -Math.PI / 2;
+    fill.position.y = -0.003;
+    group.add(outline, fill);
+    if (inner > 0) {
+      const boundaryGeometry = new RingGeometry(Math.max(0, inner - 0.014), inner + 0.014, 64, 1, isArc ? -Math.PI / 2 - effect.arc / 2 : 0, isArc ? effect.arc : Math.PI * 2);
+      const boundary = new Mesh(boundaryGeometry, material);
+      boundary.rotation.x = -Math.PI / 2;
+      group.add(boundary);
+      ownedGeometry.push(boundaryGeometry);
+    }
+    this.scene.add(group);
+    return { group, material, fillMaterial, fill, ownedGeometry };
+  }
+
+  private syncEffects(state: GameState): void {
+    const active = new Set<number>();
+    for (const effect of state.effects) {
+      active.add(effect.id);
+      let visual = this.effects.get(effect.id);
+      if (!visual) { visual = this.makeEffect(effect); this.effects.set(effect.id, visual); }
+      visual.group.position.set(effect.x, 0.06, effect.z);
+      visual.group.rotation.y = effect.angle;
+      const lifetime = Math.max(0, effect.remaining / Math.max(0.01, effect.duration));
+      const warning = effect.kind === 'telegraph' || effect.kind === 'hazard';
+      const scale = warning ? effect.radius : effect.radius * (0.5 + (1 - lifetime) * 0.5);
+      visual.group.scale.setScalar(scale);
+      visual.material.opacity = warning ? 0.75 : lifetime * 0.9;
+      visual.fillMaterial.opacity = warning ? effect.delay > 0 ? 0.08 + (1 - lifetime) * 0.12 : 0.23 : lifetime * 0.11;
+      if (effect.kind === 'shockwave') visual.fillMaterial.opacity = 0.015;
+      if (effect.kind === 'slash') { visual.material.opacity = lifetime * 0.75; visual.fillMaterial.opacity = lifetime * 0.14; }
+    }
+    for (const [id, visual] of this.effects) if (!active.has(id)) { this.disposeEffect(visual); this.effects.delete(id); }
+  }
+
+  private disposeEffect(visual: EffectVisual): void {
+    this.scene.remove(visual.group);
+    visual.ownedGeometry.forEach(geometry => geometry.dispose());
+    visual.material.dispose();
+    visual.fillMaterial.dispose();
+  }
+
+  private syncProjectiles(state: GameState): void {
+    const active = new Set<number>();
+    for (const projectile of state.projectiles) {
+      active.add(projectile.id);
+      let mesh = this.projectiles.get(projectile.id);
+      if (!mesh) {
+        mesh = new Mesh(this.projectileGeometry, new MeshBasicMaterial({ color: projectile.color, toneMapped: false }));
+        this.projectiles.set(projectile.id, mesh);
+        this.scene.add(mesh);
+      }
+      mesh.position.set(projectile.x, 0.95, projectile.z);
+      mesh.scale.set(1, 1, projectile.hostile ? 1.8 : 3.5);
+      mesh.rotation.y = Math.atan2(projectile.vx, projectile.vz);
+      if (!this.settings.reducedMotion && hash3(projectile.id, Math.floor(this.totalTime * 60), 3) > 0.5) this.emit(projectile.x, 0.95, projectile.z, 1, projectile.color, 0.3);
+    }
+    for (const [id, mesh] of this.projectiles) if (!active.has(id)) {
+      this.scene.remove(mesh);
+      (mesh.material as Material).dispose();
+      this.projectiles.delete(id);
+    }
+  }
+
+  private makeLoot(drop: LootDrop): Group {
+    const group = new Group();
+    const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
+    const object = new Mesh(this.lootGeometry, new MeshBasicMaterial({ color }));
+    object.position.y = 0.16;
+    object.rotation.y = 0.4;
+    group.add(object);
+    if (drop.kind === 'item') {
+      const material = new MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, blending: AdditiveBlending, side: DoubleSide });
+      const beam = new Mesh(this.beamGeometry, material);
+      beam.position.y = 1.28;
+      group.add(beam);
+      const crossing = new Mesh(this.beamGeometry, material);
+      crossing.rotation.y = Math.PI / 2;
+      crossing.position.y = 1.28;
+      group.add(crossing);
+    }
+    this.scene.add(group);
+    return group;
+  }
+
+  private syncLoot(state: GameState): void {
+    const active = new Set<number>();
+    for (const drop of state.loot) {
+      active.add(drop.id);
+      let group = this.loot.get(drop.id);
+      if (!group) { group = this.makeLoot(drop); this.loot.set(drop.id, group); }
+      group.position.set(drop.x, 0, drop.z);
+    }
+    for (const [id, group] of this.loot) if (!active.has(id)) { this.disposeLoot(group); this.loot.delete(id); }
+  }
+
+  private disposeLoot(group: Group): void {
+    const materials = new Set<Material>();
+    group.children.forEach(child => materials.add((child as Mesh).material as Material));
+    materials.forEach(material => material.dispose());
+    this.scene.remove(group);
+  }
+
+  private emit(x: number, y: number, z: number, count: number, color: number, speed: number): void {
+    if (this.settings.reducedMotion) count = Math.min(count, 5);
+    for (let i = 0; i < count; i++) {
+      const particle = this.particles[this.particleCursor++ % this.particles.length];
+      const a = hash3(this.particleCursor, 1, 9) * Math.PI * 2;
+      const velocity = (0.25 + hash3(this.particleCursor, 3, 9) * 0.75) * speed;
+      Object.assign(particle, { x, y, z, vx: Math.cos(a) * velocity, vy: velocity * (0.3 + hash3(this.particleCursor, 4, 9) * 0.6), vz: Math.sin(a) * velocity, life: 0.35 + hash3(this.particleCursor, 2, 9) * 0.4, size: 0.028 + hash3(this.particleCursor, 5, 9) * 0.05 });
+      particle.maxLife = particle.life;
+      particle.color.setHex(color);
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    this.particles.forEach((particle, index) => {
+      particle.life -= dt;
+      if (particle.life <= 0) { this.transform.scale.setScalar(0); this.transform.position.set(0, -100, 0); }
+      else {
+        particle.x += particle.vx * dt;
+        particle.y += particle.vy * dt;
+        particle.z += particle.vz * dt;
+        particle.vy -= dt * 4;
+        this.transform.position.set(particle.x, Math.max(0.035, particle.y), particle.z);
+        this.transform.scale.setScalar(particle.size * Math.min(1, particle.life * 4));
+        this.transform.rotation.set(particle.life * 3, particle.life * 5, 0);
+      }
+      this.transform.updateMatrix();
+      this.particleMesh.setMatrixAt(index, this.transform.matrix);
+      this.particleMesh.setColorAt(index, particle.color);
+    });
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
+  }
+
+  handleEvent(event: GameEvent): void {
+    const x = event.x ?? 0;
+    const z = event.z ?? 0;
+    if (event.type === 'hit') this.emit(x, 1, z, event.critical ? 24 : 12, event.critical ? 0xffdd96 : 0xcca484, 3.5);
+    if (event.type === 'kill') this.emit(x, 0.7, z, 24, 0x756d61, 2.6);
+    if (event.type === 'player-hit') { this.shake = 0.12; this.emit(x, 1, z, 10, 0xc8826b, 2.2); }
+    if (event.type === 'cast') {
+      if (event.kind === 'nova') { this.emit(x, 0.2, z, 80, 0xffb35b, 6); this.shake = 0.16; }
+      if (event.kind === 'dodge') this.emit(x, 0.2, z, 18, 0xa7b2b5, 1.5);
+      if (event.kind === 'potion') this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
+    }
+    if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
+  }
+
+  private label(id: string, className: string): HTMLElement {
+    let element = this.labels.get(id);
+    if (!element) {
+      element = document.createElement('div');
+      element.className = className;
+      this.labelsRoot.append(element);
+      this.labels.set(id, element);
+    }
+    return element;
+  }
+
+  private updateLabels(state: GameState): void {
+    const active = new Set<string>();
+    if (state.phase === 'menu') { this.labelsRoot.hidden = true; return; }
+    this.labelsRoot.hidden = false;
+    for (const enemy of state.enemies) {
+      if (enemy.hp <= 0 || enemy.boss || Math.hypot(enemy.x - state.player.x, enemy.z - state.player.z) > 14) continue;
+      if (enemy.hp >= enemy.maxHp && enemy.mode === 'idle') continue;
+      const id = `enemy-${enemy.id}`;
+      active.add(id);
+      const point = this.project(enemy.x, enemy.z, enemy.kind === 'brute' ? 2.95 : 2.3);
+      const label = this.label(id, `enemy-health${enemy.elite ? ' elite' : ''}`);
+      label.style.transform = `translate(${point.x}px,${point.y}px)`;
+      label.hidden = !point.visible;
+      if (!label.firstChild) label.innerHTML = '<span></span>';
+      (label.firstChild as HTMLElement).style.width = `${Math.max(0, enemy.hp / enemy.maxHp) * 100}%`;
+    }
+    for (const drop of state.loot) {
+      if (!drop.item || Math.hypot(drop.x - state.player.x, drop.z - state.player.z) > 11) continue;
+      const id = `loot-${drop.id}`;
+      active.add(id);
+      const point = this.project(drop.x, drop.z, 0.7);
+      const label = this.label(id, 'loot-label');
+      label.style.transform = `translate(${point.x}px,${point.y}px)`;
+      label.style.color = RARITY_COLORS[drop.item.rarity];
+      label.textContent = drop.item.name;
+      label.hidden = !point.visible;
+    }
+    for (const [id, element] of this.labels) if (!active.has(id)) { element.remove(); this.labels.delete(id); }
+  }
+
+  enemyAt(point: Vec2, enemies: readonly Enemy[]): Enemy | null {
+    let result: Enemy | null = null;
+    let distance = Infinity;
+    for (const enemy of enemies) {
+      const d = Math.hypot(enemy.x - point.x, enemy.z - point.z);
+      if (enemy.hp > 0 && d < enemy.radius + 0.8 && d < distance) { result = enemy; distance = d; }
+    }
+    return result;
+  }
+
+  getStats(): { calls: number; triangles: number; geometries: number; textures: number } {
+    return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, ...this.renderer.info.memory };
+  }
+
+  dispose(): void {
+    window.removeEventListener('resize', this.resizeHandler);
+    this.canvas.removeEventListener('webglcontextlost', this.contextLostHandler);
+    this.canvas.removeEventListener('webglcontextrestored', this.contextRestoredHandler);
+    this.world?.dispose();
+    this.actors.forEach(actor => actor.dispose());
+    this.factory.dispose();
+    this.effects.forEach(effect => this.disposeEffect(effect));
+    this.projectiles.forEach(mesh => (mesh.material as Material).dispose());
+    this.loot.forEach(group => this.disposeLoot(group));
+    for (const geometry of [this.projectileGeometry, this.ringGeometry, this.discGeometry, this.lootGeometry, this.beamGeometry, this.dust.geometry, this.particleMesh.geometry, this.cursor.geometry]) geometry.dispose();
+    for (const object of [this.dust, this.particleMesh, this.cursor]) (object.material as Material).dispose();
+    this.environmentTarget.dispose();
+    this.ssao.dispose(); this.bloom.dispose(); this.grade.dispose(); this.output.dispose();
+    this.composer.dispose();
+    this.renderer.dispose();
+    this.canvas.remove();
+    this.labelsRoot.remove();
+  }
+}

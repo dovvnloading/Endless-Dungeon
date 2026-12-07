@@ -1,0 +1,837 @@
+import { angleDifference, clamp, distance, Random, TAU } from '../core/math';
+import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkable } from '../core/navigation';
+import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, RARITY_COLORS, TALENTS } from './content';
+import { createPlayer, deriveStats, rollItem, salvageValue, xpRequired } from './progression';
+import { decodeSave, encodeSave } from './save';
+import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
+import { EMPTY_INPUT } from './types';
+import { createWorld } from './world';
+
+const STEP = 1 / 60;
+const ENEMY_BASE = {
+  husk: { hp: 43, damage: 9, speed: 2.55, radius: 0.44, name: 'Ashbound Penitent', xp: 24 },
+  stalker: { hp: 34, damage: 10, speed: 3.5, radius: 0.4, name: 'Hollow Stalker', xp: 30 },
+  acolyte: { hp: 38, damage: 11, speed: 2.15, radius: 0.43, name: 'Choir Acolyte', xp: 32 },
+  brute: { hp: 114, damage: 18, speed: 1.85, radius: 0.72, name: 'Ironbound Mourner', xp: 62 },
+  boss: { hp: 2400, damage: 42, speed: 2.2, radius: 1.1, name: 'Seal Keeper', xp: 240 },
+} as const;
+
+interface PendingAction {
+  sourceId: number; delay: number; type: 'melee' | 'shot' | 'charge' | 'summon';
+  angle: number; damage: number; count: number; spread: number; speed: number;
+}
+interface Charge { vx: number; vz: number; remaining: number; hit: boolean }
+interface Navigation { path: Vec2[]; nextUpdate: number }
+
+/** Authoritative fixed-step gameplay. The renderer observes this state; it never awards damage or loot. */
+export class GameEngine {
+  state: GameState;
+  private random: Random;
+  private nextId = 1;
+  private accumulator = 0;
+  private events: GameEvent[] = [];
+  private pendingActions: PendingAction[] = [];
+  private charges = new Map<number, Charge>();
+  private navigation = new Map<number, Navigation>();
+  private alerted = new Set<number>();
+  private playerPath: Vec2[] = [];
+  private playerStuckTime = 0;
+  private moveTarget: Vec2 | null = null;
+  private dodgeVector: Vec2 = { x: 0, z: -1 };
+  private pendingCleave: { delay: number; angle: number } | null = null;
+  private interactHeld = false;
+  private lastToast = new Map<string, number>();
+  private latched: InputFrame = { ...EMPTY_INPUT };
+
+  constructor(seed = Date.now() >>> 0) {
+    this.random = new Random(seed);
+    this.state = this.makeState(seed >>> 0);
+  }
+
+  private makeState(seed: number): GameState {
+    const world = createWorld(0, seed);
+    return {
+      phase: 'menu', chapter: 0, time: 0, seed, player: createPlayer(), world,
+      enemies: [], projectiles: [], effects: [], loot: [],
+      objective: { seals: 0, totalSeals: 3, bossAwake: false, bossDefeated: false },
+      stats: { kills: 0, damageDealt: 0, damageTaken: 0, itemsFound: 0, sealsBound: 0, elapsed: 0, deaths: 0, chaptersCleared: 0 },
+      checkpoint: { ...world.spawn }, journal: [],
+    };
+  }
+
+  startNew(seed = this.state.seed): void {
+    this.random = new Random(seed);
+    this.nextId = 1;
+    this.state = this.makeState(seed >>> 0);
+    this.resetTransient();
+    this.enterChapter(0);
+  }
+
+  private resetTransient(): void {
+    this.accumulator = 0;
+    this.pendingActions = [];
+    this.charges.clear(); this.navigation.clear(); this.alerted.clear();
+    this.playerPath = []; this.playerStuckTime = 0; this.moveTarget = null; this.pendingCleave = null;
+    this.interactHeld = false; this.latched = { ...EMPTY_INPUT }; this.lastToast.clear();
+    this.events = [];
+  }
+
+  private enterChapter(chapter: number): void {
+    this.resetTransient();
+    const state = this.state;
+    state.chapter = chapter;
+    state.world = createWorld(chapter, state.seed);
+    state.phase = 'playing';
+    state.enemies = []; state.projectiles = []; state.effects = []; state.loot = [];
+    state.objective = { seals: 0, totalSeals: 3, bossAwake: false, bossDefeated: false };
+    state.checkpoint = { ...state.world.spawn };
+    Object.assign(state.player, state.world.spawn);
+    state.player.angle = Math.PI;
+    state.player.hp = state.player.maxHp; state.player.mana = state.player.maxMana;
+    state.player.potions = state.player.maxPotions;
+    state.player.invulnerable = 1.5; state.player.dodgeTimer = 0;
+    state.player.hurtTimer = 0; state.player.attackTimer = 0;
+    for (const key of Object.keys(state.player.cooldowns) as SkillId[]) state.player.cooldowns[key] = 0;
+    for (const encounter of state.world.encounters) {
+      for (let i = 0; i < encounter.count; i++) {
+        const angle = i / encounter.count * TAU + this.random.range(-0.3, 0.3);
+        const spread = encounter.count === 1 ? 0 : this.random.range(0.8, 2.2);
+        const point = nearestWalkable(state.world, { x: encounter.x + Math.sin(angle) * spread, z: encounter.z + Math.cos(angle) * spread }, ENEMY_BASE[encounter.kind].radius);
+        if (point) state.enemies.push(this.createEnemy(encounter.kind, point, encounter.elite ?? false));
+      }
+    }
+    this.emit({ type: 'chapter', text: CHAPTERS[chapter]!.title, kind: String(chapter) });
+    this.emit({ type: 'save' });
+  }
+
+  private createEnemy(kind: EnemyKind, point: Vec2, elite = false, id = this.nextId++): Enemy {
+    const base = ENEMY_BASE[kind];
+    const scale = 1 + this.state.chapter * 0.28;
+    const hp = Math.round(base.hp * (kind === 'boss' ? 1 + this.state.chapter * 0.65 : scale) * (elite && kind !== 'boss' ? 1.65 : 1));
+    return {
+      id, kind, ...point, spawnX: point.x, spawnZ: point.z, angle: Math.PI,
+      name: kind === 'boss' ? CHAPTERS[this.state.chapter]!.bossName : `${elite ? 'Exalted ' : ''}${base.name}`,
+      elite, boss: kind === 'boss', hp, maxHp: hp, radius: base.radius,
+      damage: base.damage * (1 + this.state.chapter * 0.16) * (elite ? 1.2 : 1),
+      speed: base.speed * (1 + this.state.chapter * 0.018), cooldown: 0.5 + this.random.next() * 0.65,
+      hurtTimer: 0, attackTimer: 0, windup: 0, stun: 0, phase: 1, pattern: 0, mode: 'idle',
+    };
+  }
+
+  pause(): void {
+    if (this.state.phase === 'playing') this.state.phase = 'paused';
+    this.accumulator = 0;
+    this.latched = { ...EMPTY_INPUT };
+  }
+  resume(): void {
+    if (this.state.phase === 'paused') this.state.phase = 'playing';
+    this.interactHeld = false;
+    this.accumulator = 0;
+  }
+
+  tick(dt: number, input: InputFrame = { ...EMPTY_INPUT }): void {
+    if (this.state.phase !== 'playing' || !Number.isFinite(dt) || dt <= 0) return;
+    const previous = this.latched;
+    this.latched = {
+      moveX: Number.isFinite(input.moveX) ? clamp(input.moveX, -1, 1) : 0,
+      moveZ: Number.isFinite(input.moveZ) ? clamp(input.moveZ, -1, 1) : 0,
+      aimX: Number.isFinite(input.aimX) ? input.aimX : this.state.player.x,
+      aimZ: Number.isFinite(input.aimZ) ? input.aimZ : this.state.player.z - 1,
+      attack: previous.attack || input.attack, lance: previous.lance || input.lance,
+      nova: previous.nova || input.nova, dodge: previous.dodge || input.dodge,
+      potion: previous.potion || input.potion, interact: previous.interact || input.interact,
+      ...(input.moveTarget && Number.isFinite(input.moveTarget.x) && Number.isFinite(input.moveTarget.z) ? { moveTarget: input.moveTarget } : {}),
+    };
+    this.accumulator += Math.min(dt, 0.1);
+    while (this.accumulator >= STEP && this.state.phase === 'playing') {
+      this.step(STEP, this.latched);
+      this.accumulator -= STEP;
+      this.latched = { ...this.latched, attack: input.attack, lance: input.lance, nova: input.nova, dodge: input.dodge, potion: input.potion, interact: input.interact };
+    }
+    // Keep only button edges that have not yet reached a simulation step.
+    if (this.accumulator < STEP && dt >= STEP) this.latched = { ...this.latched, attack: false, lance: false, nova: false, dodge: false, potion: false, interact: false };
+  }
+
+  private step(dt: number, input: InputFrame): void {
+    const state = this.state;
+    state.time += dt; state.stats.elapsed += dt;
+    const player = state.player;
+    for (const key of Object.keys(player.cooldowns) as SkillId[]) player.cooldowns[key] = Math.max(0, player.cooldowns[key] - dt);
+    player.invulnerable = Math.max(0, player.invulnerable - dt);
+    player.hurtTimer = Math.max(0, player.hurtTimer - dt);
+    player.attackTimer = Math.max(0, player.attackTimer - dt);
+    player.mana = Math.min(player.maxMana, player.mana + player.manaRegen * dt);
+
+    if (distance(player.x, player.z, input.aimX, input.aimZ) > 0.1 && player.dodgeTimer <= 0) player.angle = Math.atan2(input.aimX - player.x, input.aimZ - player.z);
+    this.movePlayer(dt, input);
+    if (input.potion) this.usePotion();
+    if (player.dodgeTimer <= 0) {
+      if (input.dodge && player.cooldowns.dodge <= 0) this.dodge(input);
+      else if (input.nova && player.cooldowns.nova <= 0 && player.mana >= 28) this.castNova();
+      else if (input.lance && player.cooldowns.lance <= 0 && player.mana >= 15) this.castLance();
+      else if (input.attack) this.cleave();
+    }
+    if (input.interact && !this.interactHeld) this.interact();
+    this.interactHeld = input.interact;
+    if (state.phase !== 'playing') return;
+
+    if (this.pendingCleave) {
+      this.pendingCleave.delay -= dt;
+      if (this.pendingCleave.delay <= 0) { const angle = this.pendingCleave.angle; this.pendingCleave = null; this.resolveCleave(angle); }
+    }
+    this.updatePending(dt);
+    this.updateEnemies(dt);
+    this.updateProjectiles(dt);
+    this.updateEffects(dt);
+    this.collectLoot(1.65);
+    state.enemies = state.enemies.filter(enemy => enemy.hp > 0);
+    state.projectiles = state.projectiles.filter(projectile => projectile.life > 0);
+    state.effects = state.effects.filter(effect => effect.remaining > 0);
+  }
+
+  private movePlayer(dt: number, input: InputFrame): void {
+    const player = this.state.player;
+    let x = input.moveX; let z = input.moveZ;
+    if (Math.hypot(x, z) > 0.05) { this.playerPath = []; this.moveTarget = null; }
+    else if (input.moveTarget && (!this.moveTarget || distance(input.moveTarget.x, input.moveTarget.z, this.moveTarget.x, this.moveTarget.z) > 0.4)) {
+      this.moveTarget = { ...input.moveTarget };
+      this.playerPath = findPath(this.state.world, player, input.moveTarget, player.radius);
+    }
+    if (player.dodgeTimer > 0) {
+      player.dodgeTimer = Math.max(0, player.dodgeTimer - dt);
+      const point = moveWithCollision(this.state.world, player, this.dodgeVector.x * 16 * dt, this.dodgeVector.z * 16 * dt, player.radius);
+      player.x = point.x; player.z = point.z;
+      return;
+    }
+    if (Math.hypot(x, z) <= 0.05 && this.playerPath.length) {
+      // Reach a corner before changing direction. A broad arrival radius cuts through collision margins.
+      while (this.playerPath.length && distance(player.x, player.z, this.playerPath[0]!.x, this.playerPath[0]!.z) < 0.035) this.playerPath.shift();
+      const waypoint = this.playerPath[0];
+      if (waypoint) { x = waypoint.x - player.x; z = waypoint.z - player.z; }
+    }
+    const length = Math.hypot(x, z);
+    if (length < 0.001) return;
+    const speed = player.moveSpeed * (player.attackTimer > 0 ? 0.7 : 1);
+    const travel = Math.min(speed * dt, length < 1 && this.playerPath.length ? length : speed * dt);
+    const point = moveWithCollision(this.state.world, player, x / length * travel, z / length * travel, player.radius);
+    if (this.playerPath.length && distance(player.x, player.z, point.x, point.z) < travel * 0.2) {
+      this.playerStuckTime += dt;
+      if (this.playerStuckTime > 0.18 && this.moveTarget) {
+        this.playerPath = findPath(this.state.world, player, this.moveTarget, player.radius);
+        this.playerStuckTime = 0;
+      }
+    } else this.playerStuckTime = 0;
+    player.x = point.x; player.z = point.z;
+  }
+
+  private cleave(): void {
+    const player = this.state.player;
+    if (player.cooldowns.attack > 0 || player.attackTimer > 0.27) return;
+    player.cooldowns.attack = 0.48;
+    player.attackTimer = 0.44;
+    this.pendingCleave = { delay: 0.12, angle: player.angle };
+    this.emit({ type: 'cast', kind: 'attack', x: player.x, z: player.z });
+  }
+
+  private resolveCleave(angle: number): void {
+    const player = this.state.player;
+    this.effect('slash', player, 2.55, 0.24, 0xecc48a, { angle, arc: Math.PI * 0.88 });
+    for (const enemy of this.state.enemies) {
+      if (enemy.hp <= 0) continue;
+      const d = distance(player.x, player.z, enemy.x, enemy.z);
+      if (d > 2.55 + enemy.radius || (d > 0.8 && Math.abs(angleDifference(Math.atan2(enemy.x - player.x, enemy.z - player.z), angle)) > 1.15)) continue;
+      if (!hasLineOfSight(this.state.world, player, enemy, 0.1)) continue;
+      this.damageEnemy(enemy, player.damage, 'attack');
+      player.mana = Math.min(player.maxMana, player.mana + 3);
+      if (!enemy.boss) enemy.stun = Math.max(enemy.stun, 0.11);
+    }
+  }
+
+  private castLance(): void {
+    const player = this.state.player;
+    if (player.cooldowns.lance > 0 || player.mana < 15) return;
+    player.mana -= 15; player.cooldowns.lance = 1.05; player.attackTimer = 0.25;
+    const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12);
+    this.spawnProjectile(player, player.angle, 20, damage, false, 'ember', 3);
+    this.emit({ type: 'cast', kind: 'lance', x: player.x, z: player.z });
+  }
+
+  private castNova(): void {
+    const player = this.state.player;
+    if (player.cooldowns.nova > 0 || player.mana < 28) return;
+    player.mana -= 28; player.cooldowns.nova = 6.8; player.attackTimer = 0.36;
+    const rank = player.talents.conflagration ?? 0;
+    const radius = 4.2 + rank * 0.25;
+    const damage = player.damage * 1.8 * (1 + rank * 0.12);
+    this.effect('nova', player, radius, 0.65, 0xffbd73);
+    for (const enemy of this.state.enemies) {
+      if (enemy.hp <= 0 || distance(player.x, player.z, enemy.x, enemy.z) > radius + enemy.radius || !hasLineOfSight(this.state.world, player, enemy, 0.1)) continue;
+      this.damageEnemy(enemy, damage, 'nova');
+      if (!enemy.boss) enemy.stun = 0.85;
+    }
+    this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
+  }
+
+  private dodge(input: InputFrame): void {
+    const player = this.state.player;
+    if (player.cooldowns.dodge > 0) return;
+    const movement = Math.hypot(input.moveX, input.moveZ);
+    this.dodgeVector = movement > 0.1 ? { x: input.moveX / movement, z: input.moveZ / movement } : { x: Math.sin(player.angle), z: Math.cos(player.angle) };
+    player.dodgeTimer = 0.32; player.invulnerable = 0.28;
+    player.cooldowns.dodge = 1.55 * (1 - (player.talents.afterimage ?? 0) * 0.1);
+    player.attackTimer = 0; this.pendingCleave = null;
+    this.effect('dodge', player, 0.8, 0.4, 0xb6c9cd);
+    this.emit({ type: 'cast', kind: 'dodge', x: player.x, z: player.z });
+  }
+
+  private usePotion(): void {
+    const player = this.state.player;
+    if (player.cooldowns.potion > 0 || player.potions <= 0 || player.hp >= player.maxHp) return;
+    player.potions--; player.cooldowns.potion = 3;
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.6);
+    this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
+    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z });
+  }
+
+  private effect(kind: AreaEffect['kind'], point: Vec2, radius: number, duration: number, color: number, values: Partial<AreaEffect> = {}): AreaEffect {
+    const effect: AreaEffect = {
+      id: this.nextId++, kind, x: point.x, z: point.z, radius, innerRadius: 0, angle: 0, arc: TAU,
+      duration, remaining: duration, delay: 0, hostile: false, damage: 0, color,
+      sourceId: 0, pulse: 0, interval: 0, triggered: false, ...values,
+    };
+    this.state.effects.push(effect);
+    return effect;
+  }
+
+  private markDanger(enemy: Enemy, point: Vec2, radius: number, delay: number, damage: number, linger = 0, innerRadius = 0): void {
+    const duration = delay + Math.max(0.35, linger);
+    this.effect('telegraph', point, radius, duration, CHAPTERS[this.state.chapter]!.palette.emissive, {
+      delay, damage, sourceId: enemy.id, hostile: true, interval: linger > 0 ? 0.75 : 0,
+      innerRadius, angle: enemy.angle,
+    });
+  }
+
+  private spawnProjectile(source: Player | Enemy, angle: number, speed: number, damage: number, hostile: boolean, kind: Projectile['kind'], pierce = 1): void {
+    this.state.projectiles.push({
+      id: this.nextId++, kind, x: source.x + Math.sin(angle) * (source.radius + 0.2), z: source.z + Math.cos(angle) * (source.radius + 0.2),
+      vx: Math.sin(angle) * speed, vz: Math.cos(angle) * speed, radius: hostile ? 0.28 : 0.22,
+      life: hostile ? 4 : 1.7, damage, hostile, sourceId: source.id, pierce, hitIds: [],
+      color: hostile ? CHAPTERS[this.state.chapter]!.palette.emissive : 0xffb967,
+    });
+  }
+
+  private updateEnemies(dt: number): void {
+    const player = this.state.player;
+    for (const enemy of this.state.enemies) {
+      if (enemy.hp <= 0) continue;
+      enemy.cooldown = Math.max(0, enemy.cooldown - dt);
+      enemy.hurtTimer = Math.max(0, enemy.hurtTimer - dt);
+      enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
+      enemy.windup = Math.max(0, enemy.windup - dt);
+      enemy.stun = Math.max(0, enemy.stun - dt);
+      if (enemy.stun > 0) { enemy.mode = 'stunned'; continue; }
+      const charge = this.charges.get(enemy.id);
+      if (charge) {
+        const point = moveWithCollision(this.state.world, enemy, charge.vx * dt, charge.vz * dt, enemy.radius);
+        enemy.x = point.x; enemy.z = point.z; enemy.mode = 'attack';
+        if (!charge.hit && distance(enemy.x, enemy.z, player.x, player.z) < enemy.radius + player.radius + 0.2) {
+          this.damagePlayer(enemy.damage * 1.25, 'charge'); charge.hit = true;
+        }
+        charge.remaining -= dt;
+        if (charge.remaining <= 0) this.charges.delete(enemy.id);
+        continue;
+      }
+      if (enemy.windup > 0) { enemy.mode = 'windup'; continue; }
+      if (enemy.attackTimer > 0.12) { enemy.mode = 'attack'; continue; }
+      const d = distance(enemy.x, enemy.z, player.x, player.z);
+      if (d < (enemy.boss ? 28 : 12) && hasLineOfSight(this.state.world, enemy, player, 0.12)) this.alerted.add(enemy.id);
+      if (!this.alerted.has(enemy.id)) { enemy.mode = 'idle'; continue; }
+      enemy.angle = Math.atan2(player.x - enemy.x, player.z - enemy.z);
+      if (enemy.boss) { this.updateBoss(enemy, d, dt); continue; }
+
+      if (enemy.kind === 'acolyte') {
+        if (d < 4) {
+          this.moveEnemy(enemy, { x: enemy.x - Math.sin(enemy.angle) * 2, z: enemy.z - Math.cos(enemy.angle) * 2 }, dt, false);
+        } else if (d > 9 || !hasLineOfSight(this.state.world, enemy, player, 0.15)) this.moveEnemy(enemy, player, dt);
+        else enemy.mode = 'idle';
+        if (enemy.cooldown <= 0 && d < 12 && hasLineOfSight(this.state.world, enemy, player, 0.15)) {
+          enemy.windup = 0.68; enemy.cooldown = 2.25; enemy.mode = 'windup';
+          this.pendingActions.push({ sourceId: enemy.id, delay: 0.68, type: 'shot', angle: enemy.angle, damage: enemy.damage, count: enemy.elite ? 3 : 1, spread: 0.38, speed: 8.5 });
+          this.effect('telegraph', enemy, 0.9, 0.68, 0xe38874, { sourceId: enemy.id, delay: 0.68, hostile: true, angle: enemy.angle });
+        }
+      } else if (enemy.kind === 'brute') {
+        if (d > 2.6) this.moveEnemy(enemy, player, dt);
+        if (enemy.cooldown <= 0 && d < 3.2) {
+          enemy.windup = 0.95; enemy.cooldown = 2.65; enemy.mode = 'windup';
+          this.markDanger(enemy, enemy, 2.7, 0.95, enemy.damage);
+        }
+      } else if (enemy.kind === 'stalker' && enemy.cooldown <= 0 && d > 3.2 && d < 8 && hasLineOfSight(this.state.world, enemy, player, enemy.radius)) {
+        enemy.windup = 0.7; enemy.cooldown = 2.6; enemy.mode = 'windup';
+        this.effect('telegraph', { x: player.x, z: player.z }, 1.3, 0.7, 0xe38874, { delay: 0.7, sourceId: enemy.id, hostile: true });
+        this.pendingActions.push({ sourceId: enemy.id, delay: 0.7, type: 'charge', angle: enemy.angle, damage: enemy.damage, count: 0, spread: 0, speed: 12 });
+      } else {
+        if (d > enemy.radius + player.radius + 0.65) this.moveEnemy(enemy, player, dt);
+        if (enemy.cooldown <= 0 && d < enemy.radius + player.radius + 1.15) {
+          enemy.windup = 0.58; enemy.cooldown = enemy.kind === 'stalker' ? 1.5 : 1.65; enemy.mode = 'windup';
+          this.effect('telegraph', enemy, 1.65, 0.58, 0xe38874, { delay: 0.58, sourceId: enemy.id, hostile: true, angle: enemy.angle, arc: Math.PI * 0.95 });
+          this.pendingActions.push({ sourceId: enemy.id, delay: 0.58, type: 'melee', angle: enemy.angle, damage: enemy.damage, count: 0, spread: 0, speed: 0 });
+        }
+      }
+    }
+  }
+
+  private moveEnemy(enemy: Enemy, target: Vec2, dt: number, route = true): void {
+    let waypoint = target;
+    if (route && !hasLineOfSight(this.state.world, enemy, target, enemy.radius)) {
+      let nav = this.navigation.get(enemy.id);
+      if (!nav || nav.nextUpdate < this.state.time) {
+        nav = { path: findPath(this.state.world, enemy, target, enemy.radius), nextUpdate: this.state.time + 0.75 + enemy.id % 5 * 0.08 };
+        this.navigation.set(enemy.id, nav);
+      }
+      while (nav.path.length && distance(enemy.x, enemy.z, nav.path[0]!.x, nav.path[0]!.z) < 0.5) nav.path.shift();
+      if (!nav.path.length) { enemy.mode = 'idle'; return; }
+      waypoint = nav.path[0]!;
+    }
+    let dx = waypoint.x - enemy.x; let dz = waypoint.z - enemy.z;
+    const magnitude = Math.hypot(dx, dz);
+    if (magnitude < 0.05) { enemy.mode = 'idle'; return; }
+    dx /= magnitude; dz /= magnitude;
+    for (const other of this.state.enemies) {
+      if (other.id === enemy.id || other.hp <= 0) continue;
+      const d = distance(enemy.x, enemy.z, other.x, other.z);
+      const personalSpace = enemy.radius + other.radius + 0.2;
+      if (d < personalSpace && d > 0.001) {
+        const strength = (personalSpace - d) / personalSpace * 1.3;
+        dx += (enemy.x - other.x) / d * strength;
+        dz += (enemy.z - other.z) / d * strength;
+      }
+    }
+    const length = Math.hypot(dx, dz) || 1;
+    const point = moveWithCollision(this.state.world, enemy, dx / length * enemy.speed * dt, dz / length * enemy.speed * dt, enemy.radius);
+    enemy.x = point.x; enemy.z = point.z; enemy.mode = 'move';
+  }
+
+  private updatePending(dt: number): void {
+    for (const action of this.pendingActions) {
+      action.delay -= dt;
+      const enemy = this.state.enemies.find(entry => entry.id === action.sourceId && entry.hp > 0);
+      if (!enemy || enemy.stun > 0.3) { action.delay = -1; continue; }
+      if (action.delay > 0) continue;
+      enemy.attackTimer = 0.35;
+      if (action.type === 'melee') {
+        const player = this.state.player;
+        const d = distance(player.x, player.z, enemy.x, enemy.z);
+        const angle = Math.atan2(player.x - enemy.x, player.z - enemy.z);
+        this.effect('slash', enemy, 1.65, 0.25, 0xe29a82, { angle: action.angle, arc: Math.PI * 0.95 });
+        if (d < 1.65 + player.radius && Math.abs(angleDifference(angle, action.angle)) < 1.5 && hasLineOfSight(this.state.world, enemy, player, 0.1)) this.damagePlayer(action.damage, 'melee');
+      } else if (action.type === 'shot') {
+        const kind: Projectile['kind'] = this.state.chapter === 1 ? 'tide' : this.state.chapter === 4 ? 'thorn' : this.state.chapter > 4 ? 'star' : 'bolt';
+        for (let i = 0; i < action.count; i++) {
+          const offset = action.count === 1 ? 0 : (i / (action.count - 1) - 0.5) * action.spread;
+          this.spawnProjectile(enemy, action.angle + offset, action.speed, action.damage, true, kind);
+        }
+      } else if (action.type === 'charge') {
+        this.charges.set(enemy.id, { vx: Math.sin(action.angle) * action.speed, vz: Math.cos(action.angle) * action.speed, remaining: enemy.boss ? 0.55 : 0.42, hit: false });
+        enemy.angle = action.angle;
+      } else {
+        for (let i = 0; i < action.count && this.state.enemies.length < 54; i++) {
+          const angle = this.random.range(0, TAU);
+          const point = nearestWalkable(this.state.world, { x: enemy.x + Math.sin(angle) * 3, z: enemy.z + Math.cos(angle) * 3 }, 0.44);
+          if (point) { const summoned = this.createEnemy(i % 2 === 0 ? 'husk' : 'stalker', point); this.state.enemies.push(summoned); this.alerted.add(summoned.id); this.effect('seal', point, 1, 0.7, 0xc1bdaa); }
+        }
+      }
+    }
+    this.pendingActions = this.pendingActions.filter(action => action.delay > 0);
+  }
+
+  private updateBoss(enemy: Enemy, d: number, dt: number): void {
+    const player = this.state.player;
+    if (enemy.phase === 1 && enemy.hp <= enemy.maxHp * 0.5) {
+      enemy.phase = 2;
+      enemy.cooldown = 1.6;
+      this.effect('nova', enemy, 3.4, 0.8, CHAPTERS[this.state.chapter]!.palette.emissive);
+      this.toast(`${enemy.name} draws on the broken seal.`, 'boss-phase');
+      if (this.state.chapter === 0 || this.state.chapter === 3 || this.state.chapter === 6) this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'summon', angle: 0, damage: 0, count: 2, spread: 0, speed: 0 });
+    }
+    if (enemy.cooldown > 0) {
+      if (d > 5.5) {
+        const sanctum = this.state.world.rooms.find(room => room.kind === 'sanctum')!;
+        const target = { x: clamp(player.x, sanctum.x - sanctum.w / 2 + 2, sanctum.x + sanctum.w / 2 - 2), z: clamp(player.z, sanctum.z - sanctum.d / 2 + 2, sanctum.z + sanctum.d / 2 - 2) };
+        this.moveEnemy(enemy, target, dt);
+      } else enemy.mode = 'idle';
+      return;
+    }
+    const pattern = enemy.pattern++;
+    const harder = enemy.phase === 2;
+    enemy.windup = 1.15; enemy.mode = 'windup';
+    enemy.cooldown = harder ? 2.55 : 3.1;
+    const fan = (count: number, spread: number, delay = 0.85, angle = enemy.angle, speed = 8.5): void => {
+      this.pendingActions.push({ sourceId: enemy.id, delay, type: 'shot', angle, damage: enemy.damage * 0.72, count, spread, speed });
+      this.effect('telegraph', enemy, 1.7, delay, CHAPTERS[this.state.chapter]!.palette.emissive, { delay, sourceId: enemy.id, hostile: true, angle, arc: spread });
+    };
+    const pools = (count: number, radius: number, linger: number): void => {
+      for (let i = 0; i < count; i++) {
+        const angle = i / Math.max(1, count - 1) * TAU + enemy.angle;
+        const offset = i === 0 ? 0 : 3.4;
+        const point = nearestWalkable(this.state.world, { x: player.x + Math.sin(angle) * offset, z: player.z + Math.cos(angle) * offset }, 0.2);
+        if (point) this.markDanger(enemy, point, radius, 1 + i * 0.18, enemy.damage * 0.85, linger);
+      }
+    };
+    switch (this.state.chapter) {
+      case 0:
+        if (pattern % 2 === 0) this.markDanger(enemy, enemy, 5.7, 1.2, enemy.damage * 1.15, 0, 2.6);
+        else { this.markDanger(enemy, enemy, 3.2, 0.95, enemy.damage * 1.2); if (harder) fan(3, 0.8, 1.35); }
+        break;
+      case 1:
+        pools(harder ? 3 : 2, 2.15, 2.4);
+        if (pattern % 2 === 1) fan(5, 1.5, 0.8, enemy.angle, 7.5);
+        enemy.cooldown = harder ? 3 : 3.6;
+        break;
+      case 2:
+        if (pattern % 2 === 0) {
+          for (let i = 0; i < 4; i++) {
+            const angle = i * Math.PI / 2 + (harder ? Math.PI / 4 : 0);
+            this.markDanger(enemy, { x: enemy.x + Math.sin(angle) * 4, z: enemy.z + Math.cos(angle) * 4 }, 2.1, 1.15, enemy.damage * 0.75, 2.1);
+          }
+        } else this.markDanger(enemy, enemy, 4.4, 1.25, enemy.damage * 1.5);
+        break;
+      case 3:
+        if (pattern % 3 === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.8, type: 'summon', angle: 0, damage: 0, count: harder ? 3 : 2, spread: 0, speed: 0 });
+        fan(harder ? 7 : 5, 1.8);
+        if (pattern % 2 === 1) this.markDanger(enemy, enemy, 4.5, 1.2, enemy.damage, 0, 1.9);
+        break;
+      case 4:
+        pools(harder ? 4 : 3, 2.3, 3.3);
+        if (pattern % 2 === 1) fan(3, 0.75, 1.1, enemy.angle, 9.5);
+        enemy.cooldown = 3.5;
+        break;
+      case 5:
+        if (pattern % 2 === 0) fan(harder ? 15 : 11, TAU - 0.3, 1.1, enemy.angle, 7.5);
+        else {
+          this.pendingActions.push({ sourceId: enemy.id, delay: 0.9, type: 'charge', angle: enemy.angle, damage: enemy.damage, count: 0, spread: 0, speed: 14 });
+          this.markDanger(enemy, { x: player.x, z: player.z }, 2.4, 1.7, enemy.damage * 0.9);
+        }
+        break;
+      default:
+        if (pattern % 3 === 0) this.markDanger(enemy, enemy, 6.5, 1.25, enemy.damage * 1.15, 0, 2.5);
+        else if (pattern % 3 === 1) fan(harder ? 11 : 7, 2.1, 0.95, enemy.angle, 9);
+        else pools(harder ? 4 : 3, 2.2, 2.8);
+        if (harder && pattern % 3 === 0) fan(5, 1.8, 1.8, enemy.angle, 7);
+        enemy.cooldown = harder ? 2.9 : 3.4;
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (const projectile of this.state.projectiles) {
+      if (projectile.life <= 0) continue;
+      projectile.life -= dt;
+      const steps = Math.max(1, Math.ceil(Math.hypot(projectile.vx, projectile.vz) * dt / 0.17));
+      for (let i = 0; i < steps && projectile.life > 0; i++) {
+        projectile.x += projectile.vx * dt / steps; projectile.z += projectile.vz * dt / steps;
+        if (!isWalkable(this.state.world, projectile.x, projectile.z, 0.12)) { projectile.life = 0; break; }
+        if (projectile.hostile) {
+          const player = this.state.player;
+          if (distance(projectile.x, projectile.z, player.x, player.z) < projectile.radius + player.radius) {
+            this.damagePlayer(projectile.damage, 'projectile'); projectile.life = 0;
+            this.effect('impact', projectile, 0.6, 0.3, projectile.color);
+          }
+        } else {
+          for (const enemy of this.state.enemies) {
+            if (enemy.hp <= 0 || projectile.hitIds.includes(enemy.id) || distance(projectile.x, projectile.z, enemy.x, enemy.z) >= projectile.radius + enemy.radius) continue;
+            projectile.hitIds.push(enemy.id);
+            this.damageEnemy(enemy, projectile.damage, 'lance');
+            this.effect('impact', projectile, 0.7, 0.32, projectile.color);
+            projectile.pierce--;
+            if (projectile.pierce <= 0) { projectile.life = 0; break; }
+          }
+        }
+      }
+    }
+  }
+
+  private updateEffects(dt: number): void {
+    for (const effect of this.state.effects) {
+      effect.remaining -= dt;
+      if (!effect.hostile || effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
+      if (effect.delay > 0) {
+        const source = this.state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0);
+        if (!source || source.stun > 0.3) { effect.remaining = 0; continue; }
+        effect.delay = Math.max(0, effect.delay - dt);
+        if (effect.delay > 0) continue;
+        effect.kind = effect.interval > 0 ? 'hazard' : 'shockwave';
+        source.attackTimer = 0.35;
+      }
+      effect.pulse -= dt;
+      if (effect.triggered && (effect.interval <= 0 || effect.pulse > 0)) continue;
+      effect.triggered = true; effect.pulse = effect.interval;
+      const player = this.state.player;
+      const d = distance(player.x, player.z, effect.x, effect.z);
+      if (d <= effect.radius + player.radius && d >= Math.max(0, effect.innerRadius - player.radius)) this.damagePlayer(effect.damage, effect.kind);
+    }
+  }
+
+  private damageEnemy(enemy: Enemy, raw: number, kind: string): void {
+    if (enemy.hp <= 0) return;
+    const critical = this.random.chance(this.state.player.critChance);
+    const damage = Math.round(raw * (critical ? 1.65 : 1));
+    const dealt = Math.min(enemy.hp, damage);
+    enemy.hp = Math.max(0, enemy.hp - damage); enemy.hurtTimer = 0.18;
+    this.alerted.add(enemy.id);
+    this.state.stats.damageDealt += dealt;
+    this.emit({ type: 'hit', x: enemy.x, z: enemy.z, amount: damage, critical, kind });
+    if (enemy.hp <= 0) this.enemyKilled(enemy);
+  }
+
+  private damagePlayer(raw: number, kind: string): void {
+    const player = this.state.player;
+    if (this.state.phase !== 'playing' || player.invulnerable > 0 || player.hp <= 0) return;
+    const damage = Math.max(1, Math.round(raw * 100 / (100 + player.armor * 2)));
+    const dealt = Math.min(player.hp, damage);
+    player.hp = Math.max(0, player.hp - damage); player.hurtTimer = 0.3; player.invulnerable = 0.24;
+    this.state.stats.damageTaken += dealt;
+    this.emit({ type: 'player-hit', x: player.x, z: player.z, amount: damage, kind });
+    if (player.hp <= 0) {
+      this.state.phase = 'dead'; this.state.stats.deaths++;
+      this.pendingCleave = null; this.playerPath = [];
+      this.emit({ type: 'death', x: player.x, z: player.z });
+    }
+  }
+
+  private enemyKilled(enemy: Enemy): void {
+    const state = this.state; const player = state.player;
+    state.stats.kills++;
+    this.navigation.delete(enemy.id); this.charges.delete(enemy.id); this.alerted.delete(enemy.id);
+    this.emit({ type: 'kill', x: enemy.x, z: enemy.z, kind: enemy.kind });
+    player.hp = Math.min(player.maxHp, player.hp + (player.talents.mercy ?? 0) * 2);
+    this.awardExperience(Math.round(ENEMY_BASE[enemy.kind].xp * (1 + state.chapter * 0.15) * (enemy.elite ? 1.6 : 1)));
+    const gold = enemy.boss ? 90 + state.chapter * 30 : this.random.int(3, 9) + state.chapter * 2;
+    const goldDrops = state.loot.filter(drop => drop.kind === 'gold');
+    const nearbyGold = goldDrops.find(drop => distance(drop.x, drop.z, enemy.x, enemy.z) < 3)
+      ?? (goldDrops.length >= MAX_GROUND_GOLD ? goldDrops.reduce((nearest, drop) => distance(drop.x, drop.z, enemy.x, enemy.z) < distance(nearest.x, nearest.z, enemy.x, enemy.z) ? drop : nearest) : undefined);
+    if (nearbyGold) nearbyGold.amount = Math.min(10_000_000, nearbyGold.amount + gold);
+    else {
+      const point = nearestWalkable(state.world, { x: enemy.x + 0.35, z: enemy.z }, 0.18) ?? { x: enemy.x, z: enemy.z };
+      state.loot.push({ id: this.nextId++, kind: 'gold', ...point, amount: gold });
+    }
+    const itemRoom = state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS;
+    if (enemy.boss || (itemRoom && (enemy.elite || this.random.chance(0.27)))) {
+      const id = this.nextId++;
+      const item = rollItem(this.random, state.chapter, player.level, `relic-${state.seed}-${id}`, enemy.boss);
+      const point = nearestWalkable(state.world, { x: enemy.x - 0.4, z: enemy.z + 0.25 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+      state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
+    }
+    if (!enemy.boss && state.loot.filter(drop => drop.kind === 'flask').length < MAX_GROUND_FLASKS && this.random.chance(0.09)) {
+      const point = nearestWalkable(state.world, { x: enemy.x, z: enemy.z - 0.4 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+      state.loot.push({ id: this.nextId++, kind: 'flask', ...point, amount: 1 });
+    }
+    if (enemy.boss) {
+      state.objective.bossDefeated = true; state.world.exit.active = true;
+      for (const projectile of state.projectiles) if (projectile.hostile) projectile.life = 0;
+      for (const effect of state.effects) if (effect.hostile) effect.remaining = 0;
+      state.projectiles = state.projectiles.filter(projectile => !projectile.hostile);
+      state.effects = state.effects.filter(effect => !effect.hostile);
+      this.pendingActions = this.pendingActions.filter(action => action.sourceId !== enemy.id);
+      state.journal.push(CHAPTERS[state.chapter]!.revelation);
+      player.potions = Math.min(player.maxPotions, player.potions + 1);
+      player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.25);
+      this.emit({ type: 'boss-kill', x: enemy.x, z: enemy.z, text: `${CHAPTERS[state.chapter]!.bossName} has fallen. The descent is open.` });
+      this.emit({ type: 'save' });
+    }
+  }
+
+  private awardExperience(amount: number): void {
+    const player = this.state.player;
+    if (player.level >= 30) return;
+    player.xp += amount;
+    while (player.xp >= player.xpToNext && player.level < 30) {
+      player.xp -= player.xpToNext; player.level++; player.talentPoints++;
+      deriveStats(player);
+      player.hp = Math.min(player.maxHp, player.hp + 40); player.mana = player.maxMana;
+      this.effect('heal', player, 2.8, 1, 0xf2dc9b);
+      this.emit({ type: 'level-up', text: `Level ${player.level} · A new talent awaits`, amount: player.level, x: player.x, z: player.z });
+    }
+    if (player.level === 30) player.xp = 0;
+  }
+
+  private collectLoot(radius: number): void {
+    const player = this.state.player;
+    this.state.loot = this.state.loot.filter(drop => {
+      if (distance(drop.x, drop.z, player.x, player.z) > radius || !hasLineOfSight(this.state.world, player, drop, 0.1)) return true;
+      if (drop.kind === 'gold') {
+        player.gold = Math.min(10_000_000, player.gold + drop.amount);
+        this.emit({ type: 'pickup', kind: 'gold', amount: drop.amount, x: drop.x, z: drop.z });
+      } else if (drop.kind === 'flask') {
+        if (player.potions >= player.maxPotions) return true;
+        player.potions = Math.min(player.maxPotions, player.potions + 1);
+        this.emit({ type: 'pickup', kind: 'flask', text: 'Restorative flask replenished', x: drop.x, z: drop.z });
+      } else if (drop.item) {
+        if (player.inventory.length >= INVENTORY_CAPACITY) { this.toast('Your pack is full. Salvage an unequipped item to make room.', 'full-pack', 5); return true; }
+        player.inventory.push(drop.item); this.state.stats.itemsFound++;
+        if (!player.equipment[drop.item.slot]) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
+        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z });
+      }
+      return false;
+    });
+  }
+
+  private interact(): void {
+    const state = this.state; const player = state.player;
+    if (distance(player.x, player.z, state.world.exit.x, state.world.exit.z) <= 3) {
+      if (!state.world.exit.active) { this.toast('The descent is sealed. Defeat the keeper of this chapter.', 'sealed-exit'); return; }
+      state.stats.chaptersCleared = Math.max(state.stats.chaptersCleared, state.chapter + 1);
+      state.phase = state.chapter === 6 ? 'victory' : 'chapter-complete';
+      state.projectiles = []; state.effects = []; this.pendingActions = []; this.playerPath = [];
+      this.emit({ type: 'chapter', text: state.phase === 'victory' ? 'The city is free to rest.' : 'Ember Seal recovered', kind: 'complete' });
+      this.emit({ type: 'save' });
+      return;
+    }
+    const shrine = state.world.shrines.find(entry => distance(entry.x, entry.z, player.x, player.z) <= 3);
+    if (shrine) {
+      if (shrine.activated) {
+        if (player.potions < player.maxPotions) this.refillFlasks();
+        else this.toast('Ward bound. Your checkpoint is safe.', 'bound-ward');
+        return;
+      }
+      if (state.enemies.some(enemy => enemy.hp > 0 && distance(enemy.x, enemy.z, shrine.x, shrine.z) < 7)) {
+        this.toast('The ward is guarded. Clear the enemies around it.', 'guarded-ward'); return;
+      }
+      shrine.activated = true; state.objective.seals++; state.stats.sealsBound++;
+      state.checkpoint = { x: shrine.x, z: shrine.z };
+      player.hp = player.maxHp; player.mana = player.maxMana;
+      player.potions = Math.min(player.maxPotions, player.potions + 1);
+      this.effect('seal', shrine, 3.5, 1.2, CHAPTERS[state.chapter]!.palette.emissive);
+      this.emit({ type: 'seal', x: shrine.x, z: shrine.z, text: `${shrine.name} bound · ${state.objective.seals}/3`, amount: state.objective.seals });
+      if (state.objective.seals === 3) {
+        state.objective.bossAwake = true;
+        const boss = this.createEnemy('boss', state.world.bossSpawn);
+        boss.cooldown = 2.5;
+        state.enemies.push(boss);
+        this.alerted.add(boss.id);
+        this.effect('seal', boss, 4, 1.6, CHAPTERS[state.chapter]!.palette.emissive);
+        this.emit({ type: 'boss-awake', x: boss.x, z: boss.z, text: CHAPTERS[state.chapter]!.bossName });
+      }
+      this.emit({ type: 'save' });
+      return;
+    }
+    this.collectLoot(3);
+  }
+
+  advanceChapter(): boolean {
+    if (this.state.phase !== 'chapter-complete' || this.state.chapter >= 6 || !this.state.objective.bossDefeated) return false;
+    this.enterChapter(this.state.chapter + 1);
+    return true;
+  }
+
+  restartCheckpoint(): void {
+    if (this.state.phase !== 'dead') return;
+    const state = this.state;
+    this.resetTransient();
+    state.phase = 'playing'; state.projectiles = []; state.effects = [];
+    Object.assign(state.player, state.checkpoint);
+    state.player.hp = state.player.maxHp; state.player.mana = state.player.maxMana;
+    state.player.potions = Math.max(2, state.player.potions);
+    state.player.invulnerable = 2; state.player.dodgeTimer = 0; state.player.attackTimer = 0; state.player.hurtTimer = 0;
+    for (const key of Object.keys(state.player.cooldowns) as SkillId[]) state.player.cooldowns[key] = 0;
+    for (const enemy of state.enemies) {
+      enemy.x = enemy.spawnX; enemy.z = enemy.spawnZ; enemy.hp = enemy.maxHp;
+      enemy.windup = 0; enemy.attackTimer = 0; enemy.hurtTimer = 0; enemy.stun = 0;
+      enemy.cooldown = 1.5; enemy.phase = 1; enemy.pattern = 0; enemy.mode = 'idle';
+    }
+    this.toast('Returned to the last bound ward. Your progress is intact.', 'checkpoint');
+    this.emit({ type: 'save' });
+  }
+
+  equipItem(id: string): boolean {
+    const player = this.state.player;
+    const item = player.inventory.find(entry => entry.id === id);
+    if (!item || player.equipment[item.slot]?.id === item.id) return false;
+    player.equipment[item.slot] = item;
+    deriveStats(player);
+    this.emit({ type: 'toast', text: `${item.name} equipped`, color: RARITY_COLORS[item.rarity] });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  salvageItem(id: string): boolean {
+    const player = this.state.player;
+    if (Object.values(player.equipment).some(item => item?.id === id)) return false;
+    const index = player.inventory.findIndex(item => item.id === id);
+    const item = player.inventory[index];
+    if (index < 0 || !item) return false;
+    const value = salvageValue(item);
+    player.inventory.splice(index, 1); player.gold = Math.min(10_000_000, player.gold + value);
+    this.emit({ type: 'toast', text: `Salvaged ${item.name} · +${value} gold` });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  spendTalent(id: string): boolean {
+    const player = this.state.player;
+    const talent = TALENTS.find(entry => entry.id === id);
+    if (!talent || player.talentPoints <= 0 || (player.talents[id] ?? 0) >= talent.maxRank) return false;
+    const oldHealth = player.maxHp; const oldMana = player.maxMana;
+    player.talents[id] = (player.talents[id] ?? 0) + 1;
+    player.talentPoints--; deriveStats(player);
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp - oldHealth);
+    player.mana = Math.min(player.maxMana, player.mana + player.maxMana - oldMana);
+    this.emit({ type: 'toast', text: `${talent.name} · Rank ${player.talents[id]}` });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  refillFlasks(): boolean {
+    const state = this.state; const player = state.player;
+    if (!state.world.shrines.some(shrine => shrine.activated && distance(shrine.x, shrine.z, player.x, player.z) <= 3)) { this.toast('Return to a bound ward to replenish your flasks.', 'refill-location'); return false; }
+    if (state.enemies.some(enemy => enemy.hp > 0 && distance(enemy.x, enemy.z, player.x, player.z) < 8)) { this.toast('Clear nearby enemies before replenishing your flasks.', 'refill-danger'); return false; }
+    if (player.potions >= player.maxPotions) { this.toast('Your flasks are already full.', 'refill-full'); return false; }
+    if (player.gold < FLASK_REFILL_COST) { this.toast(`Replenishing flasks costs ${FLASK_REFILL_COST} gold.`, 'refill-cost'); return false; }
+    player.gold -= FLASK_REFILL_COST; player.potions = player.maxPotions;
+    this.emit({ type: 'toast', text: `Flasks replenished · −${FLASK_REFILL_COST} gold` });
+    this.emit({ type: 'save' });
+    return true;
+  }
+
+  serialize(): string { return encodeSave(this.state, this.random.state, this.nextId); }
+
+  loadSave(serialized: string): boolean {
+    const saved = decodeSave(serialized);
+    if (!saved || saved.player.xp >= xpRequired(saved.player.level)) return false;
+    const world = createWorld(saved.chapter, saved.seed);
+    const checkpoint = saved.activatedShrines.length ? world.shrines.filter(shrine => saved.activatedShrines.includes(shrine.id)) : [world.spawn];
+    if (!checkpoint.some(point => distance(point.x, point.z, saved.checkpoint.x, saved.checkpoint.z) < 0.1) || !isWalkable(world, saved.checkpoint.x, saved.checkpoint.z)) return false;
+    if (!saved.enemies.every(enemy => isWalkable(world, enemy.x, enemy.z, ENEMY_BASE[enemy.kind].radius))) return false;
+    const candidate = this.makeState(saved.seed);
+    candidate.chapter = saved.chapter; candidate.world = world; candidate.phase = saved.phase;
+    candidate.time = saved.time; candidate.stats = { ...saved.stats }; candidate.checkpoint = { ...saved.checkpoint };
+    candidate.objective = { seals: saved.activatedShrines.length, totalSeals: 3, bossAwake: saved.bossAwake, bossDefeated: saved.bossDefeated };
+    candidate.world.exit.active = saved.bossDefeated;
+    for (const shrine of world.shrines) shrine.activated = saved.activatedShrines.includes(shrine.id);
+    const player = candidate.player;
+    player.level = saved.player.level; player.xp = saved.player.xp; player.gold = saved.player.gold;
+    player.potions = Math.max(2, saved.player.potions); player.talentPoints = saved.player.talentPoints;
+    player.inventory = structuredClone(saved.player.inventory); player.talents = { ...saved.player.talents };
+    for (const slot of ['weapon', 'armor', 'relic'] as ItemSlot[]) player.equipment[slot] = player.inventory.find(item => item.id === saved.player.equipment[slot]) ?? null;
+    deriveStats(player); player.hp = player.maxHp; player.mana = player.maxMana; player.invulnerable = 2;
+    player.x = saved.checkpoint.x; player.z = saved.checkpoint.z;
+    candidate.journal = CHAPTERS.slice(0, saved.chapter + (saved.bossDefeated ? 1 : 0)).map(chapter => chapter.revelation);
+    this.resetTransient();
+    this.state = candidate;
+    this.nextId = saved.nextId;
+    this.random = new Random(saved.rngState);
+    candidate.enemies = saved.enemies.map(enemy => this.createEnemy(enemy.kind, { x: enemy.x, z: enemy.z }, enemy.elite, enemy.id));
+    // Restored encounters receive fresh, fair windups without consuming the saved future random stream.
+    for (const enemy of candidate.enemies) enemy.cooldown = 1.5;
+    this.random.state = saved.rngState;
+    candidate.loot = structuredClone(saved.loot);
+    this.emit({ type: 'chapter', text: CHAPTERS[saved.chapter]!.title, kind: 'continue' });
+    this.toast('Journey restored at your last bound ward.', 'loaded');
+    return true;
+  }
+
+  drainEvents(): GameEvent[] { const events = this.events; this.events = []; return events; }
+  private emit(event: GameEvent): void { if (this.events.length < 2000) this.events.push(event); }
+  private toast(text: string, key = text, interval = 2.5): void {
+    if ((this.lastToast.get(key) ?? -Infinity) + interval > this.state.time) return;
+    this.lastToast.set(key, this.state.time); this.emit({ type: 'toast', text });
+  }
+}
