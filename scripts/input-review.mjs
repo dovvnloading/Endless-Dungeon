@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const base = 'http://127.0.0.1:4176';
 const evidence = new URL('../artifacts/', import.meta.url);
@@ -70,8 +71,8 @@ try {
   page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.goto(base, { waitUntil: 'networkidle' });
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await navigateDocument(page, base);
+  await waitForGameReady(page);
   await page.getByRole('button', { name: 'Begin the descent', exact: true }).click();
   await waitState(() => {
     const state = window.__ENDLESS_DUNGEON__.snapshot();
