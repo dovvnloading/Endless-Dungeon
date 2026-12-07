@@ -40,7 +40,7 @@ export function moveWithCollision(world: WorldLayout, from: Vec2, dx: number, dz
 }
 
 export function nearestWalkable(world: WorldLayout, point: Vec2, radius = 0.48, searchRadius = 5): Vec2 | null {
-  if (isWalkable(world, point.x, point.z, radius)) return { ...point };
+  if (isWalkable(world, point.x, point.z, radius)) return { x: point.x, z: point.z };
   for (let ring = 0.35; ring <= searchRadius; ring += 0.35) {
     const count = Math.ceil(ring * 18);
     for (let i = 0; i < count; i++) {

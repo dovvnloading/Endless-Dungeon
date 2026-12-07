@@ -194,3 +194,35 @@ Do not rely only on red/green differences. Pair objective colors with shape, ico
 The first large pass is successful when a player can start a new run, understand the controls, fight, improve the Ashwarden, progress through all seven compact chapters, defeat the final boss, observe a completion state, and resume valid saved progression without a critical blocker. The codebase must support repeatable builds and further production work. The result is still an early playable foundation.
 
 The production destination additionally requires authored campaign depth, validated performance on target hardware, professional asset and audio production, broad accessibility, robust balance, content review, and sustained playtesting. [PRODUCTION_ROADMAP.md](PRODUCTION_ROADMAP.md) describes that route. The commitment is to carry the quality standard forward while reporting the evidence honestly.
+
+## 10. v0.2 production opening decisions
+
+**Recorded December 7, 2026, after the seven-chapter first playable foundation.** This addendum records the production opening pass while preserving the v0.1 vision above. It advances the Ashen Threshold and shared campaign systems. It does **not** declare milestone M3 complete, seven fully authored production chapters, photorealism, or shipped AAA quality.
+
+### An arrival with a place in the story
+
+Chapter I now begins at **the Last Hearth**, south of the original narthex, with a quiet introduction to movement, a nearby memory, and Keeper Mara's instruction to follow the names the order preserved. Pilgrim's Steps leads toward the first vigil and the Broken Nave. A western passage opens an optional branch into **Ilyra's Reliquary**, where **Sister Ilyra, the Unburied** guards a record of people denied a burial. Eleven named regions establish the opening route and its threshold spaces. The three ward-seals and Bellkeeper progression retain their role in the seven-seal campaign.
+
+Ilyra represents failed care rather than arbitrary treasure guarding: her unfinished burial ledger connects the opening's lost names to Vesper's refusal to mourn. The final chapter's new memory places the King's promise beside his child's grave. That personal origin explains the promise without excusing what it became. The Choir's final request remains permission to rest, consistent with ending the circuit's coercion.
+
+### Discoveries with persistent consequences
+
+Each of the seven chapters now contains **two collectible memories and one guarded reliquary**: 14 memories and seven caches across the compact campaign. Memories are physical, collider-backed objects that add readable journal entries once. Reliquaries have named guardians, a clear blocked/available interaction state, actual item and gold rewards, and a pack-capacity check before opening. The prompt and E action use one authoritative selection rule. Collected IDs, opened caches, and visited regions survive death, checkpoint reload, and chapter travel.
+
+The memories support the established causal arc: names suppressed, labor consumed, mourning forbidden, living growth exploited, a false sky revealed, and the King's promise finally released. These are authored environmental discoveries. Voiced scenes, branching quests, cinematic performance, and the full production population of each chapter remain later work.
+
+### Relics that change a decision
+
+The relic slot now supports three implemented powers. **Echo of the First Flame** repeats Cinder Nova at its original position after 0.7 seconds with half damage and a smaller radius, rewarding control of a chosen space. **The Bell's Second Voice** grants Ember Lance four pierces and one nearby-target ricochet with reduced subsequent damage, rewarding target grouping. **Footsteps of the Furnace** leaves up to six brief damaging patches along Ashstep, turning a movement choice into temporary area pressure. These effects are simulation rules with explicit timing and bounds, not descriptive affixes alone.
+
+Only the equipped relic supplies its power. The player can compare the power with ordinary statistics and protect an item with a persisted lock; salvage rejects equipped and protected items. Power balance and the depth of resulting builds still require human playtesting. The opening boss receives clearer authored bell rings, locked sweeps, and staggered marked strikes rather than relying on additional health alone.
+
+### Presentation and compatibility decisions
+
+Six sculpted voxel profiles now distinguish the Ashwarden, husk, stalker, acolyte, brute, and boss. Layered plates, cloth, skeletal forms, hands, knees, feet, and role-specific weapons are merged into one cached skinned surface per role. Each actor owns an articulated skeleton while sharing its role's geometry and a common material. Motion uses actual movement and action state for anticipation, contact, recovery, casting, dodge, hurt, and collapse. Fine surface sampling and articulated proportions advance the voxel direction; these procedural rigs still require game-camera review and further authored animation. The seven bosses share the current boss sculpture.
+
+Original procedural audio adds chapter tonal sketches, a small fixed harmonic/air bed, local encounter response, sparse phrases, material-sensitive footsteps, discovery/relic cues, and the Bellkeeper's toll. Short cues share a 24-voice ceiling; six continuous sources are separate and fixed. Gesture unlock, exact mute, menu ducking, suspension handling, and cleanup remain requirements. This is a restrained adaptive synthesis pass, with subjective mix review and future authored production audio still required.
+
+Save version 2 records discoveries, item protection, relic powers, and authored encounter identities. Valid version 1 journeys migrate without inventing collected lore or discarding earned progression. The opening checkpoint moves to the Last Hearth when no ward has been bound, and legacy entities displaced by new physical discoveries receive a bounded nearby-floor correction. New optional guardians are introduced once. Restoration continues to use the last checkpoint, preserving progression rather than claiming exact mid-combat continuation.
+
+The permanent quality bar applies to this pass and every following commit. Structural animation/audio tests, simulation and migration tests, actual browser captures, playability review, and honest limitations remain separate kinds of evidence. None substitutes for the remaining production art, encounter depth, balance, accessibility, and hardware measurement.

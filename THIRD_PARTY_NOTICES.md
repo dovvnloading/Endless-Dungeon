@@ -2,7 +2,7 @@
 
 ## Project content and scope
 
-The original first-pass game code, procedural geometry and textures, interface SVG icons, and synthesized sound are project content. A repository-wide license for that original content has not been selected. This file does not grant or choose a license for the project itself.
+The original game code, sculpted voxel and architectural geometry, coordinated procedural material maps, interface SVG icons, and synthesized sound/music sketches are project content. The v0.2 pass adds no downloaded models, texture scans, recordings, or third-party asset packs. A repository-wide license for original project content has not been selected. This file does not grant or choose a license for the project itself.
 
 Third-party components retain their own licenses. The dependency versions below were checked against the installed packages corresponding to the committed package manifest. The lockfile records the resolved dependency graph. Keep these notices with browser builds that redistribute the renderer and font assets, and review upstream notices whenever dependencies change.
 

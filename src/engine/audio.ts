@@ -1,4 +1,5 @@
 import type { GameEvent, GameState } from '../game/types';
+import { chapterSound, encounterPressure } from './audio-score';
 
 type SoundSource = OscillatorNode | AudioBufferSourceNode;
 
@@ -16,7 +17,11 @@ interface SoundShape {
   attack?: number;
   pan?: number;
   priority?: number;
+  bus?: 'effects' | 'ambience';
 }
+
+const PAD_LEVELS = [0.028, 0.012, 0.006, 0.0035, 0] as const;
+const PAD_PAN = [0, -0.24, 0.2, -0.16, 0.1] as const;
 
 /**
  * Original, restrained Web Audio synthesis. Audio is presentation-only: it never
@@ -28,10 +33,13 @@ export class AudioEngine {
   private effects: GainNode | null = null;
   private ambience: GainNode | null = null;
   private airFilter: BiquadFilterNode | null = null;
+  private airGain: GainNode | null = null;
+  private padFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private readonly ambientSources: SoundSource[] = [];
   private readonly ambientNodes: AudioNode[] = [];
   private readonly drones: OscillatorNode[] = [];
+  private readonly droneGains: GainNode[] = [];
   private readonly voices = new Set<Voice>();
   private readonly lastEvent = new Map<string, number>();
   private volume = 0.55;
@@ -42,6 +50,14 @@ export class AudioEngine {
   private stepDistance = 0;
   private stepCooldown = 0;
   private lastChapter = -1;
+  private scoreTime = 0;
+  private scoreUpdate = 0;
+  private phraseCooldown = 7;
+  private phraseIndex = 0;
+  private pulseCooldown = 1.5;
+  private pressure = 0;
+  private stepSide = 1;
+  private graphReady = false;
   private listenerX = 0;
   private listenerZ = 0;
 
@@ -78,6 +94,7 @@ export class AudioEngine {
     } catch {
       // Playback permission and device availability are not game-fatal errors.
       // A later gesture may retry resuming a suspended context.
+      if (!this.graphReady) this.releaseGraph();
     }
   }
 
@@ -91,6 +108,9 @@ export class AudioEngine {
     if (this.active === active) return;
     this.active = active;
     this.stepDistance = 0;
+    // A resumed tab/menu starts a fresh phrase, never a backlog of missed beats.
+    this.phraseCooldown = Math.max(this.phraseCooldown, 4);
+    this.pulseCooldown = 0.8;
     this.applyAmbience();
   }
 
@@ -130,12 +150,34 @@ export class AudioEngine {
     this.master.connect(context.destination);
     this.ambientNodes.push(this.master, limiter, this.effects, this.ambience);
 
+    // A single short, original impulse adds room to all cues. Two quiet sends
+    // retain the direct attack transients and cap the cost independently of voices.
+    const room = context.createConvolver();
+    const response = context.createBuffer(2, Math.floor(context.sampleRate * 1.25), context.sampleRate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = response.getChannelData(channel);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / context.sampleRate;
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-t * 6.2) * Math.min(1, t / 0.018);
+      }
+    }
+    room.buffer = response;
+    const effectSend = context.createGain(); effectSend.gain.value = 0.065;
+    const ambientSend = context.createGain(); ambientSend.gain.value = 0.16;
+    const roomHigh = context.createBiquadFilter(); roomHigh.type = 'highpass'; roomHigh.frequency.value = 230;
+    const roomLow = context.createBiquadFilter(); roomLow.type = 'lowpass'; roomLow.frequency.value = 2600;
+    this.effects.connect(effectSend).connect(room);
+    this.ambience.connect(ambientSend).connect(room);
+    room.connect(roomHigh).connect(roomLow).connect(limiter);
+    this.ambientNodes.push(room, effectSend, ambientSend, roomHigh, roomLow);
+
     // One shared noise buffer serves every short sound. No fetches or assets.
     this.noiseBuffer = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
     const samples = this.noiseBuffer.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
 
-    // A low, slow air bed and two nearly pure harmonics leave space for combat.
+    // Exactly six persistent sources: one air bed and five soft pad partials.
+    // All note/percussion embellishments share the bounded one-shot voice pool.
     const air = context.createBufferSource();
     air.buffer = this.noiseBuffer;
     air.loop = true;
@@ -146,25 +188,33 @@ export class AudioEngine {
     this.airFilter.type = 'lowpass';
     this.airFilter.frequency.value = 480;
     this.airFilter.Q.value = 0.4;
-    const airGain = context.createGain();
-    airGain.gain.value = 0.075;
-    air.connect(highPass).connect(this.airFilter).connect(airGain).connect(this.ambience);
+    this.airGain = context.createGain();
+    this.airGain.gain.value = 0.065;
+    air.connect(highPass).connect(this.airFilter).connect(this.airGain).connect(this.ambience);
     this.ambientSources.push(air);
-    this.ambientNodes.push(highPass, this.airFilter, airGain);
+    this.ambientNodes.push(highPass, this.airFilter, this.airGain);
     air.start();
 
-    for (const [index, frequency] of [55, 82.51].entries()) {
+    this.padFilter = context.createBiquadFilter();
+    this.padFilter.type = 'lowpass'; this.padFilter.frequency.value = 320; this.padFilter.Q.value = 0.3;
+    this.padFilter.connect(this.ambience); this.ambientNodes.push(this.padFilter);
+    const sketch = chapterSound(0);
+    for (const [index, interval] of sketch.intervals.entries()) {
       const drone = context.createOscillator();
-      drone.type = 'sine';
-      drone.frequency.value = frequency;
+      drone.type = index === 2 ? 'triangle' : 'sine';
+      drone.frequency.value = sketch.root * 2 ** (interval / 12);
+      drone.detune.value = index === 1 ? -2 : index === 3 ? 2 : 0;
       const gain = context.createGain();
-      gain.gain.value = index === 0 ? 0.035 : 0.014;
-      drone.connect(gain).connect(this.ambience);
+      gain.gain.value = PAD_LEVELS[index];
+      const pan = context.createStereoPanner(); pan.pan.value = PAD_PAN[index];
+      drone.connect(gain).connect(pan).connect(this.padFilter);
       this.drones.push(drone);
+      this.droneGains.push(gain);
       this.ambientSources.push(drone);
-      this.ambientNodes.push(gain);
+      this.ambientNodes.push(gain, pan);
       drone.start();
     }
+    this.graphReady = true;
   }
 
   private get ready(): boolean {
@@ -241,6 +291,43 @@ export class AudioEngine {
         this.chime([220, 329.63, 493.88], 0.18, 1.3, 0.06);
         this.lastPosition = null;
         this.stepDistance = 0;
+        this.phraseIndex = 0;
+        this.phraseCooldown = 8;
+        this.pressure = 0;
+        break;
+      case 'region': {
+        if (!this.allow('region', 10)) break;
+        const root = chapterSound(this.lastChapter).root;
+        this.tone({ duration: 1.7, gain: 0.022, frequency: root * 3, attack: 0.18, priority: 1, bus: 'ambience' });
+        this.tone({ duration: 1.9, gain: 0.013, frequency: root * 4, delay: 0.22, attack: 0.2, priority: 1, bus: 'ambience' });
+        this.phraseCooldown = Math.max(this.phraseCooldown, 6);
+        break;
+      }
+      case 'memory': {
+        if (!this.allow('memory', 0.5)) break;
+        const root = chapterSound(this.lastChapter).root;
+        this.chime([root * 4, root * 6, root * 8], 0.24, 1.55, 0.032);
+        this.noise({ duration: 0.8, gain: 0.025, frequency: 1450, endFrequency: 480, attack: 0.14, priority: 1 }, 'bandpass');
+        this.phraseCooldown = Math.max(this.phraseCooldown, 7);
+        break;
+      }
+      case 'cache':
+        if (!this.allow('cache', 0.5)) break;
+        this.noise({ duration: 0.22, gain: 0.07, frequency: 700, endFrequency: 180, pan, priority: 1 }, 'lowpass');
+        this.tone({ duration: 0.18, gain: 0.045, frequency: 152, endFrequency: 83, pan, priority: 1 }, 'triangle');
+        this.chime([659.25, 987.77], 0.12, 0.6, 0.035);
+        break;
+      case 'relic':
+        if (!this.allow('relic', 0.3)) break;
+        if (event.kind === 'nova-echo') {
+          this.tone({ duration: 0.37, gain: 0.055, frequency: 147, endFrequency: 45, pan, priority: 1 });
+          this.noise({ duration: 0.25, gain: 0.055, frequency: 1100, endFrequency: 200, pan, priority: 1 }, 'lowpass');
+        } else if (event.kind === 'lance-chain') {
+          this.tone({ duration: 0.16, gain: 0.04, frequency: 880, endFrequency: 1320, pan, priority: 1 });
+          this.noise({ duration: 0.07, gain: 0.04, frequency: 2200, pan, priority: 1 }, 'bandpass');
+        } else if (event.kind === 'ember-trail') {
+          this.noise({ duration: 0.38, gain: 0.055, frequency: 1400, endFrequency: 450, attack: 0.04, pan, priority: 1 }, 'bandpass');
+        }
         break;
       case 'death':
         this.tone({ duration: 1.2, gain: 0.12, frequency: 110, endFrequency: 41.2, attack: 0.025, priority: 3 });
@@ -255,6 +342,16 @@ export class AudioEngine {
 
   private cast(kind: string, pan: number): void {
     switch (kind) {
+      case 'bell-toll': {
+        if (!this.allow('bell-toll', 0.4)) return;
+        const root = chapterSound(this.lastChapter).root * 2;
+        // A struck bronze body: inharmonic overtones decay before the low hum.
+        this.tone({ duration: 1.55, gain: 0.075, frequency: root, attack: 0.009, pan, priority: 2 });
+        this.tone({ duration: 1.1, gain: 0.033, frequency: root * 2.756, attack: 0.006, pan, priority: 2 });
+        this.tone({ duration: 0.63, gain: 0.018, frequency: root * 4.07, attack: 0.004, pan, priority: 2 });
+        this.noise({ duration: 0.045, gain: 0.035, frequency: 1600, pan, priority: 2 }, 'highpass');
+        break;
+      }
       case 'lance':
         this.noise({ duration: 0.34, gain: 0.13, frequency: 1800, endFrequency: 450, attack: 0.018, pan, priority: 1 }, 'bandpass');
         this.tone({ duration: 0.19, gain: 0.055, frequency: 220, endFrequency: 900, pan, priority: 1 });
@@ -298,39 +395,101 @@ export class AudioEngine {
     this.listenerX = state.player.x;
     this.listenerZ = state.player.z;
     const previous = this.lastPosition;
-    this.lastPosition = { x: state.player.x, z: state.player.z };
-    this.stepCooldown = Math.max(0, this.stepCooldown - Math.max(0, Math.min(dt, 0.1)));
-    if (!this.ready || state.phase !== 'playing') {
+    const dx = previous ? state.player.x - previous.x : 0;
+    const dz = previous ? state.player.z - previous.z : 0;
+    if (previous) { previous.x = state.player.x; previous.z = state.player.z; }
+    else this.lastPosition = { x: state.player.x, z: state.player.z };
+    const delta = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
+    this.stepCooldown = Math.max(0, this.stepCooldown - delta);
+    if (!this.ready || !this.active || state.phase !== 'playing') {
       this.stepDistance = 0;
+      this.phraseCooldown = Math.max(this.phraseCooldown, 4);
       return;
     }
     if (state.chapter !== this.lastChapter && this.context) {
       this.lastChapter = state.chapter;
-      const roots = [55, 49, 58.27, 43.65, 51.91, 61.74, 55];
-      const root = roots[Math.max(0, Math.min(roots.length - 1, state.chapter))] ?? 55;
+      const sketch = chapterSound(state.chapter);
       this.drones.forEach((drone, i) => {
-        drone.frequency.setTargetAtTime(root * (i === 0 ? 1 : 1.5002), this.context!.currentTime, 1.1);
+        drone.frequency.cancelScheduledValues(this.context!.currentTime);
+        drone.frequency.setTargetAtTime(sketch.root * 2 ** (sketch.intervals[i] / 12), this.context!.currentTime, 1.1);
       });
-      this.airFilter?.frequency.setTargetAtTime(430 + state.chapter * 22, this.context.currentTime, 1.1);
+      this.phraseIndex = 0;
+      this.phraseCooldown = 7;
+      this.pressure = 0;
       this.stepDistance = 0;
-      return;
     }
+    this.updateScore(state, delta);
     if (!previous || state.player.dodgeTimer > 0) {
       this.stepDistance = 0;
       return;
     }
-    const distance = Math.hypot(state.player.x - previous.x, state.player.z - previous.z);
+    const distance = Math.hypot(dx, dz);
     // Teleports and checkpoint restores do not turn into a burst of footsteps.
     if (distance > 1.25 || distance < 0.0001) {
       if (distance > 1.25) this.stepDistance = 0;
       return;
     }
     this.stepDistance += distance;
-    if (this.stepDistance < 1.15 || this.stepCooldown > 0) return;
-    this.stepDistance %= 1.15;
+    if (this.stepDistance < 1.325 || this.stepCooldown > 0) return;
+    this.stepDistance %= 1.325;
     this.stepCooldown = 0.27;
-    this.noise({ duration: 0.075, gain: 0.055, frequency: 700, endFrequency: 260 }, 'lowpass');
-    this.tone({ duration: 0.07, gain: 0.032, frequency: 87, endFrequency: 48 });
+    this.stepSide *= -1;
+    const surface = chapterSound(state.chapter).footFilter;
+    this.noise({ duration: 0.075, gain: 0.046, frequency: surface, endFrequency: surface * 0.37, pan: this.stepSide * 0.08 }, 'lowpass');
+    this.tone({ duration: 0.07, gain: 0.026, frequency: 87 + this.stepSide * 4, endFrequency: 48, pan: this.stepSide * 0.08 });
+  }
+
+  private updateScore(state: GameState, dt: number): void {
+    const context = this.context;
+    if (!context) return;
+    this.scoreTime += dt;
+    this.phraseCooldown -= dt;
+    this.pulseCooldown -= dt;
+    this.scoreUpdate -= dt;
+    const sketch = chapterSound(state.chapter);
+    if (this.scoreUpdate <= 0) {
+      this.scoreUpdate = 0.18;
+      const target = encounterPressure(state);
+      this.pressure += (target - this.pressure) * (target > this.pressure ? 0.24 : 0.1);
+      const now = context.currentTime;
+      for (let i = 0; i < this.droneGains.length; i++) {
+        const breath = 0.92 + 0.08 * Math.sin(this.scoreTime * 0.18 + i * 1.7);
+        const level = i === 4 ? this.pressure * 0.0045 : PAD_LEVELS[i] * breath * (1 + this.pressure * 0.22);
+        const gain = this.droneGains[i].gain;
+        gain.cancelScheduledValues(now); gain.setTargetAtTime(level, now, 0.65);
+      }
+      const wind = 0.93 + 0.07 * Math.sin(this.scoreTime * 0.11);
+      if (this.airFilter) {
+        this.airFilter.frequency.cancelScheduledValues(now);
+        this.airFilter.frequency.setTargetAtTime(sketch.air * wind + this.pressure * 160, now, 0.8);
+      }
+      if (this.airGain) {
+        this.airGain.gain.cancelScheduledValues(now);
+        this.airGain.gain.setTargetAtTime(sketch.airGain * wind + this.pressure * 0.009, now, 0.8);
+      }
+      if (this.padFilter) {
+        this.padFilter.frequency.cancelScheduledValues(now);
+        this.padFilter.frequency.setTargetAtTime(300 + this.pressure * 230, now, 0.8);
+      }
+    }
+    if (this.phraseCooldown <= 0) {
+      this.phraseCooldown = sketch.phraseGap + (this.phraseIndex % 3) * 1.3;
+      const index = this.phraseIndex++ % sketch.motif.length;
+      // Two sparse notes leave the wind, architecture, and action in the foreground.
+      if (this.pressure < 0.7 && this.voices.size < 12) {
+        const inSanctuary = state.world.regions?.some(region => region.id === state.discovery?.currentRegionId && region.kind === 'sanctuary');
+        const gain = 0.016 * (1 - this.pressure * 0.65) * (inSanctuary ? 1.1 : 1);
+        this.tone({ duration: 2.1, gain, frequency: sketch.root * 2 ** (sketch.motif[index] / 12), attack: 0.16, pan: -0.16, bus: 'ambience' });
+        this.tone({ duration: 2.3, gain: gain * 0.58, frequency: sketch.root * 2 ** (sketch.motif[(index + 1) % sketch.motif.length] / 12), delay: 0.7, attack: 0.18, pan: 0.16, bus: 'ambience' });
+      }
+    }
+    if (this.pulseCooldown <= 0) {
+      this.pulseCooldown = this.pressure > 0.72 ? 0.92 : 1.38;
+      if (this.pressure > 0.35 && this.voices.size < 12) {
+        this.tone({ duration: 0.22, gain: 0.025 * this.pressure, frequency: sketch.root * 1.4, endFrequency: sketch.root * 0.55, attack: 0.006, bus: 'ambience' });
+        this.noise({ duration: 0.095, gain: 0.022 * this.pressure, frequency: 420, endFrequency: 100, bus: 'ambience' }, 'lowpass');
+      }
+    }
   }
 
   private tone(shape: SoundShape, type: OscillatorType = 'sine'): void {
@@ -363,7 +522,7 @@ export class AudioEngine {
 
   private schedule(source: SoundSource, processing: AudioNode[], shape: SoundShape): void {
     const context = this.context;
-    const bus = this.effects;
+    const bus = shape.bus === 'ambience' ? this.ambience : this.effects;
     if (!context || !bus || !this.ready) {
       source.disconnect();
       processing.forEach(node => node.disconnect());
@@ -409,6 +568,10 @@ export class AudioEngine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.releaseGraph();
+  }
+
+  private releaseGraph(): void {
     for (const voice of [...this.voices]) this.finishVoice(voice, true);
     for (const source of this.ambientSources) {
       try { source.stop(); } catch { /* Context may already be closed. */ }
@@ -418,12 +581,16 @@ export class AudioEngine {
     this.ambientNodes.length = 0;
     this.ambientSources.length = 0;
     this.drones.length = 0;
+    this.droneGains.length = 0;
     this.lastEvent.clear();
     this.noiseBuffer = null;
     this.master = null;
     this.effects = null;
     this.ambience = null;
     this.airFilter = null;
+    this.airGain = null;
+    this.padFilter = null;
+    this.graphReady = false;
     const context = this.context;
     this.context = null;
     if (context && context.state !== 'closed') void context.close().catch(() => undefined);

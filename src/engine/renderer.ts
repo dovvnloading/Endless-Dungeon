@@ -14,12 +14,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHAPTERS, RARITY_COLORS } from '../game/content';
-import type { AreaEffect, Enemy, GameEvent, GameState, LootDrop, Vec2, WorldLayout } from '../game/types';
+import type { AreaEffect, Enemy, GameEvent, GameState, LootDrop, Player, Vec2, WorldLayout } from '../game/types';
 import { ActorFactory, type ActorVisual } from './actors';
 import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 
-export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean }
+export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean; cameraShake: number; cameraZoom: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; maxLife: number; size: number; color: Color }
 interface EffectVisual { group: Group; material: MeshBasicMaterial; fillMaterial: MeshBasicMaterial; fill: Mesh; ownedGeometry: BufferGeometry[] }
 
@@ -48,10 +48,13 @@ export class DungeonRenderer {
   private readonly pointer = new Vector2();
   private readonly ground = new Plane(new Vector3(0, 1, 0), 0);
   private readonly target = new Vector3();
+  private readonly desiredTarget = new Vector3();
   private readonly rayPoint = new Vector3();
   private readonly projectPoint = new Vector3();
   private readonly factory = new ActorFactory();
   private readonly actors = new Map<number, ActorVisual>();
+  private readonly actorStates = new Map<number, Player | Enemy>();
+  private readonly corpses: { visual: ActorVisual; actor: Enemy; age: number }[] = [];
   private readonly effects = new Map<number, EffectVisual>();
   private readonly projectiles = new Map<number, Mesh>();
   private readonly loot = new Map<number, Group>();
@@ -65,6 +68,7 @@ export class DungeonRenderer {
   private totalTime = 0;
   private currentPhase = '';
   private shake = 0;
+  private framing = 1;
   private readonly dust: Points;
   private readonly cursor: Mesh;
   private cursorPoint: Vec2 | null = null;
@@ -166,6 +170,7 @@ export class DungeonRenderer {
   }
 
   setSettings(settings: RenderSettings): void {
+    const resizeRequired = this.width === 1 || this.height === 1 || settings.quality !== this.settings.quality;
     this.settings = { ...settings };
     const quality = settings.quality;
     this.ssao.enabled = quality === 'high';
@@ -177,7 +182,7 @@ export class DungeonRenderer {
       this.sunlight.shadow.map?.dispose();
       this.sunlight.shadow.map = null;
     }
-    this.resize();
+    if (resizeRequired) this.resize();
   }
 
   private resize(): void {
@@ -209,6 +214,9 @@ export class DungeonRenderer {
     if (this.world) { this.scene.remove(this.world.group); this.world.dispose(); }
     for (const actor of this.actors.values()) { this.scene.remove(actor.group); actor.dispose(); }
     this.actors.clear();
+    this.actorStates.clear();
+    for (const corpse of this.corpses) { this.scene.remove(corpse.visual.group); corpse.visual.dispose(); }
+    this.corpses.length = 0;
     for (const effect of this.effects.values()) this.disposeEffect(effect);
     this.effects.clear();
     for (const projectile of this.projectiles.values()) { this.scene.remove(projectile); (projectile.material as Material).dispose(); }
@@ -237,18 +245,19 @@ export class DungeonRenderer {
     const menu = state.phase === 'menu';
     const changedPhase = this.currentPhase !== state.phase;
     this.currentPhase = state.phase;
-    const desired = menu ? new Vector3(1, 0.5, 1) : new Vector3(state.player.x, 0.4, state.player.z - 0.8);
+    const desired = menu ? this.desiredTarget.set(state.world.spawn.x - 1, 0.5, state.world.spawn.z - 11) : this.desiredTarget.set(state.player.x, 0.4, state.player.z - 0.8);
     // Start every phase at its intended composition; easing into the title from
     // the player's location can sweep the camera behind foreground masonry.
     if (changedPhase) this.target.copy(desired);
     else this.target.lerp(desired, 1 - Math.exp(-dt * (menu ? 1.3 : 7)));
     const orbit = menu && motion ? Math.sin(this.totalTime * 0.055) * 2 : 0;
-    const distance = menu ? 1.12 : 0.95;
+    this.framing = motion ? this.framing + (this.settings.cameraZoom - this.framing) * (1 - Math.exp(-dt * 8)) : this.settings.cameraZoom;
+    const distance = menu ? 1.12 : 0.95 / this.framing;
     this.camera.position.set(this.target.x + (18.5 + orbit) * distance, this.target.y + 24 * distance, this.target.z + (21 - orbit) * distance);
     this.shake = Math.max(0, this.shake - dt * 0.7);
-    if (motion && this.shake > 0 && state.phase === 'playing') {
-      this.camera.position.x += Math.sin(this.totalTime * 107) * this.shake;
-      this.camera.position.z += Math.cos(this.totalTime * 83) * this.shake;
+    if (motion && this.shake > 0 && this.settings.cameraShake > 0 && state.phase === 'playing') {
+      this.camera.position.x += Math.sin(this.totalTime * 107) * this.shake * this.settings.cameraShake;
+      this.camera.position.z += Math.cos(this.totalTime * 83) * this.shake * this.settings.cameraShake;
     }
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
@@ -275,6 +284,7 @@ export class DungeonRenderer {
     const alive = new Set<number>();
     for (const actor of [state.player, ...state.enemies]) {
       alive.add(actor.id);
+      this.actorStates.set(actor.id, actor);
       let visual = this.actors.get(actor.id);
       if (!visual) {
         visual = this.factory.create(actor.kind);
@@ -285,9 +295,22 @@ export class DungeonRenderer {
       visual.group.visible = actor.hp > 0 || actor.kind === 'player';
     }
     for (const [id, visual] of this.actors) if (!alive.has(id)) {
-      this.scene.remove(visual.group);
-      visual.dispose();
+      const actor = this.actorStates.get(id);
+      if (actor && actor.kind !== 'player' && actor.hp <= 0) {
+        visual.group.visible = true;
+        this.corpses.push({ visual, actor: { ...actor, windup: 0, attackTimer: 0, hurtTimer: 0, mode: 'idle' }, age: 0 });
+      } else { this.scene.remove(visual.group); visual.dispose(); }
+      this.actorStates.delete(id);
       this.actors.delete(id);
+    }
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const corpse = this.corpses[i]; corpse.age += dt;
+      if (corpse.age > 5.5 || i < this.corpses.length - 16) {
+        this.emit(corpse.actor.x, 0.12, corpse.actor.z, 5, 0x827c71, 0.45);
+        this.scene.remove(corpse.visual.group); corpse.visual.dispose(); this.corpses.splice(i, 1); continue;
+      }
+      corpse.visual.update(corpse.actor, dt, this.totalTime, !this.settings.reducedMotion);
+      corpse.visual.group.position.y -= Math.max(0, corpse.age - 3.8) * 0.42;
     }
   }
 
@@ -451,6 +474,8 @@ export class DungeonRenderer {
       if (event.kind === 'potion') this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
     }
     if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
+    if (event.type === 'memory' || event.type === 'cache') this.emit(x, 0.9, z, 24, 0xe1c58a, 1.2);
+    if (event.type === 'relic') this.emit(x, 0.6, z, 20, event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70, 2.5);
   }
 
   private label(id: string, className: string): HTMLElement {
@@ -470,7 +495,7 @@ export class DungeonRenderer {
     this.labelsRoot.hidden = false;
     for (const enemy of state.enemies) {
       if (enemy.hp <= 0 || enemy.boss || Math.hypot(enemy.x - state.player.x, enemy.z - state.player.z) > 14) continue;
-      if (enemy.hp >= enemy.maxHp && enemy.mode === 'idle') continue;
+      if (enemy.hp >= enemy.maxHp && enemy.mode === 'idle' && !enemy.elite) continue;
       const id = `enemy-${enemy.id}`;
       active.add(id);
       const point = this.project(enemy.x, enemy.z, enemy.kind === 'brute' ? 2.95 : 2.3);
@@ -479,6 +504,10 @@ export class DungeonRenderer {
       label.hidden = !point.visible;
       if (!label.firstChild) label.innerHTML = '<span></span>';
       (label.firstChild as HTMLElement).style.width = `${Math.max(0, enemy.hp / enemy.maxHp) * 100}%`;
+      if (enemy.elite) {
+        let name = label.querySelector('b'); if (!name) { name = document.createElement('b'); label.append(name); }
+        name.textContent = enemy.name;
+      }
     }
     for (const drop of state.loot) {
       if (!drop.item || Math.hypot(drop.x - state.player.x, drop.z - state.player.z) > 11) continue;
@@ -490,6 +519,13 @@ export class DungeonRenderer {
       label.style.color = RARITY_COLORS[drop.item.rarity];
       label.textContent = drop.item.name;
       label.hidden = !point.visible;
+    }
+    for (const item of state.world.interactables) {
+      if (item.used || Math.hypot(item.x - state.player.x, item.z - state.player.z) > 9) continue;
+      const id = `discovery-${item.id}`; active.add(id);
+      const point = this.project(item.x, item.z, item.kind === 'memory' ? 1.6 : 1.1);
+      const label = this.label(id, `discovery-label ${item.kind}`); label.textContent = item.name;
+      label.style.transform = `translate(${point.x}px,${point.y}px)`; label.hidden = !point.visible;
     }
     for (const [id, element] of this.labels) if (!active.has(id)) { element.remove(); this.labels.delete(id); }
   }
@@ -514,6 +550,7 @@ export class DungeonRenderer {
     this.canvas.removeEventListener('webglcontextrestored', this.contextRestoredHandler);
     this.world?.dispose();
     this.actors.forEach(actor => actor.dispose());
+    this.corpses.forEach(corpse => corpse.visual.dispose()); this.corpses.length = 0; this.actorStates.clear();
     this.factory.dispose();
     this.effects.forEach(effect => this.disposeEffect(effect));
     this.projectiles.forEach(mesh => (mesh.material as Material).dispose());

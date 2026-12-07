@@ -6,13 +6,17 @@
 
 You are the Ashwarden. Beneath the last cathedral, a buried city is waking around seven failing Ember Seals. Recover its stolen fire, confront the Choir Below, and reach the king who refused to let his people die.
 
-**Current stage: first playable pass · desktop browser · single-player.**
+**Current stage: 0.2 · opening production pass · desktop browser · single-player.**
 
-This repository establishes the game bible, a custom TypeScript gameplay engine, and a compact playable campaign through all seven chapters. The standing production ambition is AAA care and physically convincing fine-voxel visuals. The current build is an early foundation with procedural art and animation, synthesized audio, and compact encounters. Full authored chapter depth and finished photoreal fidelity remain production work.
+This repository contains the game bible, a custom TypeScript gameplay engine, and a compact playable campaign through all seven chapters. The second pass expands Chapter I with an authored safe arrival, named places, an optional guarded reliquary, and a more distinctive Bellkeeper encounter. Articulated voxel characters, physical material detail, discoverable memories, and functional relic powers carry through the campaign.
+
+The standing production ambition is AAA care and physically convincing fine-voxel visuals. This remains a developing game with original procedural art, skeletal animation, synthesized audio, and compact encounters. Full authored chapter depth, final character assets, measured hardware performance, and finished photoreal fidelity remain production work.
 
 ![The Ashwarden at the cathedral threshold, captured from the actual playable build](docs/media/first-playable.jpg)
 
-See the [game bible](docs/GAME_BIBLE.md), [architecture](docs/ARCHITECTURE.md), and [first playable validation report](docs/VALIDATION.md). The screenshot above is an unmodified runtime capture.
+See the [game bible](docs/GAME_BIBLE.md), [opening production plan](docs/OPENING_PRODUCTION_PLAN.md), [architecture](docs/ARCHITECTURE.md), and [validation report](docs/VALIDATION.md). The screenshot above is an unmodified runtime capture.
+
+Additional runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg).
 
 ## Play locally
 
@@ -25,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite, normally `http://localhost:5173`. Choose **Begin the descent**. Audio unlocks after a user gesture. Volume, rendering quality, and reduced motion are available through settings.
+Open the local URL printed by Vite, normally `http://localhost:5173`. Choose **Begin the descent**. Audio unlocks after a user gesture. Settings provide volume, rendering quality, HUD scale, camera zoom, camera shake, and reduced motion.
 
 For the production build:
 
@@ -38,7 +42,9 @@ The preview normally runs at `http://localhost:4173`. Serve `dist/` through an H
 
 ## Your first descent
 
-Follow the cathedral route and clear the guardians around each ward-seal. Approach a seal and press **E** to bind it. Three bound seals wake the chapter's keeper. Defeat the keeper, reach the open descent gate, and press **E** to continue.
+Begin at **the Last Hearth**, a safe arrival below the cathedral. The nearby lectern holds your first memory; approach and press **E** to remember it. Reading is optional and pauses the game. Follow the inlaid path toward the nave, or explore the westward Keeper's Passage to confront Sister Ilyra and recover her relic.
+
+Clear the guardians around each ward-seal. Approach a seal and press **E** to bind it and establish a checkpoint. Three bound seals wake the chapter's keeper. Defeat the keeper, reach the open descent gate, and press **E** to continue. Each chapter also contains two memories and a guarded reliquary; these rewards are optional and persist through checkpoint recovery.
 
 Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enemies, and Cinder Nova when you need space. Dodge away from marked attacks and use a flask before the next hit becomes fatal. Equipment and talent choices improve the Ashwarden as the descent continues.
 
@@ -54,7 +60,7 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **Q** | Cinder Nova |
 | **Space** | Dodge |
 | **F** | Restorative flask |
-| **E** | Interact with a nearby ward or open gate |
+| **E** | Remember, open a cleared reliquary, bind/refill at a ward, or use an open gate |
 | **I** | Inventory and equipment |
 | **T** | Talents |
 | **J** | Chronicle / chapter journal |
@@ -65,16 +71,19 @@ The interface pauses and isolates gameplay input while a blocking panel is open.
 ## What is in this pass
 
 - **Seven connected compact chapters**, each with its own layout configuration, palette, lore, guardian, and progression endpoint.
+- **An expanded opening:** eleven named regions, a safe sanctuary, an optional reliquary route, Sister Ilyra and her retinue, and Bellkeeper patterns with paired tolls, locked sweeps, and staggered strikes.
+- **Fourteen collected memories and seven guarded relic caches**, with physical interaction objects, shared eligibility prompts, persistent discoveries, and a collected-only memory journal.
 - **A complete baseline combat kit:** directional melee, a piercing projectile, area damage, dodge, healing, telegraphed enemies, and boss encounters.
-- **Character progression:** experience, levels, ranked talents, weapon/armor/relic equipment, rarity and stat modifiers, inventory comparison, salvage, and flask refills at awakened wards.
+- **Three actual relic powers:** delayed Cinder Nova echoes, an Ember Lance redirect, and damaging trails left by dodges. These are gameplay effects rather than descriptive bonuses.
+- **Character progression:** experience, levels, ranked talents, weapon/armor/relic equipment, rarity and stat modifiers, accurate replacement comparison, sorting/filtering, item protection, rare-salvage confirmation, and flask refills at awakened wards.
 - **A custom simulation foundation:** a 60 Hz fixed step, seeded random decisions, collision, A* ground navigation, typed state, and explicit chapter/death/victory transitions.
-- **Fine voxel-derived actors and details:** a CPU surface mesher removes internal faces and adds local corner occlusion. Reusable rigs sit within instanced architectural geometry.
-- **PBR presentation:** Three.js materials, procedural mineral detail, chapter lighting, atmosphere, spell feedback, and a live game interface.
-- **Original procedural audio:** restrained ambience, combat and progression cues, movement-based footsteps, mute, and bounded voice/node lifetimes.
-- **Versioned checkpoint saves**, validation of malformed data, settings, title/continue flow, and a final campaign-complete state.
-- **Repeatable engineering checks:** strict TypeScript, simulation and voxel tests, a production build, browser smoke verification, and GitHub Actions quality gates.
+- **Six articulated voxel character profiles:** the Ashwarden and five enemy roles each use one skinned surface with 19 joints, cached geometry, distinct anatomy, action-linked poses, and bounded death/collapse presentation. The seven keepers still share a base sculpture.
+- **PBR environments:** coordinated original albedo/normal/roughness maps; dressed stone floors; supported stained-glass tracery, memorials and a cast bell; archive mechanisms, boilers, ossuary niches, thorn roots, astral instruments, and the final throne.
+- **Original adaptive procedural audio:** chapter tonal sketches, restrained exploration phrases, nearby-threat pressure, surface-sensitive footsteps, combat/discovery cues, exact mute, and bounded voice/node lifetimes.
+- **Version 2 checkpoint saves with deliberate v1 migration**, validated discoveries and equipment, settings, title/continue flow, and a final campaign-complete state.
+- **Repeatable engineering checks:** strict TypeScript, simulation, geometry and presentation tests, a production build, browser smoke verification, and GitHub Actions quality gates.
 
-These systems establish a complete proving loop. Production expansion will add authored environments, more distinct enemy and boss animation, deeper item/build design, professional audio, broader accessibility, and hardware-verified optimization.
+These systems establish and deepen the proving loop. The opening production milestone still requires reference-led art review, representative-player feedback, final animation/audio work, broader accessibility, and hardware-verified optimization before the same standard is expanded into full-length chapters.
 
 ## The seven chapters
 
@@ -84,7 +93,7 @@ These systems establish a complete proving loop. Production expansion will add a
 | II | **The Drowned Archive** — the city's erased memories under black water | Archivist of Tides |
 | III | **The Cinderworks** — furnaces that never released their workers | Furnace Saint |
 | IV | **The Pale Ossuary** — a court where death was ordered to wait | The Ossuary Regent |
-| V | **The Viridian Wound** — living roots consuming the circuit | Mother of Thorns |
+| V | **The Viridian Wound** — living roots caught in a hungry circuit | Mother of Thorns |
 | VI | **The Astral Bastion** — an observatory facing a false sky | The Starless Sentinel |
 | VII | **The Hollow Crown** — the promise beneath the throne | The Hollow King |
 
@@ -92,9 +101,11 @@ The full story, combat principles, visual direction, and production scope are in
 
 ## Saves and recovery
 
-Progress is stored in this browser's local storage. Saves preserve progression and a checkpoint in the current chapter. Returning to a run restores a valid encounter state; it does not recreate the exact instant of every projectile, enemy wound, or attack animation.
+Progress is stored in this browser's local storage. Saves preserve progression and the latest bound ward, or the chapter arrival before a ward is bound. Returning to a run restores a valid encounter state; it does not recreate the exact instant of every projectile, enemy wound, or attack animation. Collected memories, opened caches, equipment, protected items, and earned relic powers survive this restoration.
 
-There is no account or cloud save synchronization. Changing browsers or site origins creates a separate storage context, and clearing site data removes the local checkpoint. Unsupported, malformed, or unavailable storage is handled without preventing a new game. The current format has an explicit version; future format changes require deliberate validation and migration decisions.
+Valid first-playable v1 saves migrate to v2 on the same storage key. Existing progression and item identities are retained; the old unbound opening checkpoint moves to the Last Hearth, and the optional guardians are introduced once. Unsupported or malformed data is rejected without replacing the active run.
+
+There is no account or cloud save synchronization. Changing browsers or site origins creates a separate storage context, and clearing site data removes the local checkpoint. Unavailable storage does not prevent a new game. Future format changes require deliberate validation and migration decisions.
 
 ## Development and verification
 
@@ -107,6 +118,13 @@ npx playwright install chromium
 
 # Exercise the built game; this starts its own preview server on port 4173
 npm run test:e2e
+
+# Extended visual/discovery/chapter review; exports an earned campaign journey
+# and starts its own production preview on port 4175
+npm run test:production
+
+# Focused optional-route, chapter-V, scene-lifetime and completed-save recheck
+npm run test:production -- --targeted
 ```
 
 On Linux environments that need browser system libraries, use `npx playwright install --with-deps chromium`. If the environment already supplies Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to that executable's path. Run the build before the browser smoke command and leave port 4173 available.
@@ -115,11 +133,12 @@ On Linux environments that need browser system libraries, use `npx playwright in
 | --- | --- |
 | `npm run dev` | Development server with live updates |
 | `npm run typecheck` | Strict TypeScript validation |
-| `npm test` | Simulation and geometry correctness tests |
+| `npm test` | Simulation, geometry, actor and audio lifecycle tests |
 | `npm run build` | Type check and optimized static output |
 | `npm run preview` | Serve the production output locally |
 | `npm run check` | Canonical types + tests + build gate |
-| `npm run test:e2e` | Playwright verification against the production build |
+| `npm run test:e2e` | Baseline Playwright verification against the production build |
+| `npm run test:production` | Extended discovery, relic, options, chapter-rendering and completion review with earned fixtures |
 
 [GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. The workflow does not publish or deploy the game. Functional headless-browser results are separate from actual GPU performance and human playtesting.
 
@@ -139,7 +158,7 @@ The game bible was established before production. **AAA ambition and exceptional
 - [QUALITY_BAR.md](docs/QUALITY_BAR.md) defines concrete playability, visual, engineering, performance, and accessibility gates.
 - [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md) defines the path from the compact campaign to a production-quality opening and fully authored seven-chapter game.
 
-The next major production milestone is a fully authored opening chapter that proves the final art, combat, animation, audio, and performance standard. The current chapters share encounter infrastructure and procedural rigs. The first pass supports desktop mouse and keyboard; controller support, multiplayer, native distribution, fully destructible terrain, a deep crafting/endgame economy, and comprehensive accessibility verification remain future decisions or work.
+The active milestone is a fully authored opening chapter that proves the final art, combat, animation, audio, and performance standard. Version 0.2 makes concrete progress toward it; it does not declare the milestone complete. The current chapters still share encounter infrastructure and procedural sculpture. Desktop mouse and keyboard are supported; controller support, multiplayer, native distribution, fully destructible terrain, a deep crafting/endgame economy, and comprehensive accessibility verification remain future decisions or work.
 
 ## Assets and licenses
 

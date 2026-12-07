@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { meshVoxels, VoxelVolume } from '../src/engine/voxel';
-import { chamferedCell } from '../src/engine/geometry';
+import { chamferedCell, dressedSlab } from '../src/engine/geometry';
 
 test('voxel mesher removes internal faces and preserves material groups', () => {
   const field = new VoxelVolume([0, 0, 0], [2, 1, 1], 1);
@@ -37,8 +37,8 @@ test('invalid volumes fail before allocation', () => {
   assert.throws(() => new VoxelVolume([0, 0, 0], [100, 100, 100], 0.01));
 });
 
-test('chamfered stone cells form a closed surface with outward faces', () => {
-  const geometry = chamferedCell();
+for (const [name, create, budget] of [['chamfered stone cells', chamferedCell, 108], ['dressed floor slabs', dressedSlab, 24]] as const) test(`${name} form a closed surface with outward faces`, () => {
+  const geometry = create();
   const positions = geometry.getAttribute('position');
   const normals = geometry.getAttribute('normal');
   const indices = geometry.index!;
@@ -53,6 +53,6 @@ test('chamfered stone cells form a closed surface with outward faces', () => {
     });
   }
   assert.ok([...edges.values()].every(count => count === 2), 'Every surface edge must be shared by exactly two triangles');
-  assert.ok(indices.count / 3 < 108, 'Chamfers should avoid subdivided-box geometry cost');
+  assert.ok(indices.count / 3 < budget, 'Architectural cells must remain inside their intended geometry budget');
   geometry.dispose();
 });

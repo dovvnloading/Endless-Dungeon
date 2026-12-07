@@ -1,6 +1,6 @@
 import { clamp, Random } from '../core/math';
 import { STARTER_WEAPON } from './content';
-import type { Item, ItemSlot, ItemStats, Player, Rarity } from './types';
+import type { Item, ItemSlot, ItemStats, Player, Rarity, RelicPowerId } from './types';
 
 export function xpRequired(level: number): number { return Math.round(70 + level * 28 + level * level * 5); }
 export function createPlayer(): Player {
@@ -48,7 +48,7 @@ const SUFFIXES = ['of the Last Vigil', 'of Embers', 'of the Deep', 'of Remembran
 const LEGENDARIES = ['The Bellkeeper’s Answer', 'Memory of the Tide', 'Saint’s Last Labor', 'An End to Waiting', 'The First Seed', 'A Star Remembered', 'The King’s Final Mercy'] as const;
 
 export function rollItem(random: Random, chapter: number, level: number, id: string, legendary = false): Item {
-  const slot = random.pick<ItemSlot>(['weapon', 'armor', 'relic']);
+  const slot = legendary ? 'relic' : random.pick<ItemSlot>(['weapon', 'armor', 'relic']);
   const roll = random.next();
   const rarity: Rarity = legendary ? 'legendary' : roll < 0.16 ? 'rare' : roll < 0.58 ? 'magic' : 'common';
   const tier = { common: 1, magic: 1.2, rare: 1.5, legendary: 1.85 }[rarity];
@@ -68,8 +68,19 @@ export function rollItem(random: Random, chapter: number, level: number, id: str
   if (legendary) stats.critChance = (stats.critChance ?? 0) + 0.035;
   const base = random.pick(BASES[slot]);
   const name = legendary ? LEGENDARIES[chapter]! : rarity === 'rare' ? `${random.pick(PREFIXES)} ${base} ${random.pick(SUFFIXES)}` : rarity === 'magic' ? `${random.pick(PREFIXES)} ${base}` : base;
-  return { id, name, slot, rarity, level, stats, description: legendary ? 'A memory carried from the heart of a broken seal.' : 'Recovered from the buried city. Its maker’s mark has almost worn away.' };
+  const powers: readonly RelicPowerId[] = ['lance-chain', 'ember-trail', 'nova-echo'];
+  return { id, name, slot, rarity, level, stats, locked: false, ...(legendary ? { power: powers[chapter % powers.length]! } : {}), description: legendary ? 'A memory carried from the heart of a broken seal.' : 'Recovered from the buried city. Its maker’s mark has almost worn away.' };
 }
+
+export function createRelic(random: Random, chapter: number, level: number, id: string, power: RelicPowerId): Item {
+  const item = rollItem(random, chapter, level, id, true);
+  item.power = power;
+  item.name = { 'nova-echo': 'Ilyra’s Refrain', 'lance-chain': 'The Resonant Clapper', 'ember-trail': 'The Wayfarer’s Coal' }[power];
+  item.description = 'An intact relic recovered from a guarded reliquary. Its old purpose survives.';
+  return item;
+}
+
+export function hasRelicPower(player: Player, power: RelicPowerId): boolean { return player.equipment.relic?.power === power; }
 
 export function salvageValue(item: Item): number {
   return Math.round((4 + item.level * 1.5) * { common: 1, magic: 1.8, rare: 3, legendary: 6 }[item.rarity]);

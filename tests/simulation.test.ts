@@ -20,6 +20,8 @@ function fresh(seed = 12345): GameEngine {
   const game = new GameEngine(seed); game.startNew(); game.drainEvents(); return game;
 }
 function oneEnemy(game: GameEngine, overrides: Partial<Enemy> = {}): Enemy {
+  // Combat fixtures use the established narthex; the authored arrival now starts farther south.
+  game.state.player.x = 0; game.state.player.z = 25;
   const base = game.state.enemies[0]!;
   const enemy = { ...base, x: 0, z: 23.4, spawnX: 0, spawnZ: 23.4, hp: 100, maxHp: 100, cooldown: 100, ...overrides };
   game.state.enemies = [enemy];
@@ -55,7 +57,7 @@ test('swept movement cannot tunnel through walls or a rendered pillar', () => {
   const world = createWorld(0, 1);
   const edge = moveWithCollision(world, world.spawn, 100, 0);
   assert.ok(isWalkable(world, edge.x, edge.z));
-  assert.ok(edge.x < 7);
+  assert.ok(edge.x < 10, 'the expanded arrival courtyard still has a solid outer edge');
   const pillar = world.obstacles.find(obstacle => isWalkable(world, obstacle.x - 3, obstacle.z))!;
   assert.ok(pillar);
   const stop = moveWithCollision(world, { x: pillar.x - 3, z: pillar.z }, 6, 0);
@@ -67,6 +69,7 @@ test('click paths route around the Drowned Archive’s open central gap', () => 
   const game = fresh();
   game.state.world = createWorld(1, 12345);
   game.state.chapter = 1; game.state.enemies = [];
+  Object.assign(game.state.player, game.state.world.spawn);
   const target = game.state.world.exit;
   advance(game, 28, { moveTarget: target });
   assert.ok(distance(game.state.player.x, game.state.player.z, target.x, target.z) < 0.35);
@@ -78,6 +81,7 @@ test('the movement controller follows objective routes through narrow corners in
     const game = fresh(84021);
     game.state.world = createWorld(chapter.id, 84021); game.state.chapter = chapter.id;
     game.state.enemies = [];
+    Object.assign(game.state.player, game.state.world.spawn);
     for (const target of [...game.state.world.shrines, game.state.world.exit]) {
       let frames = 0;
       while (distance(game.state.player.x, game.state.player.z, target.x, target.z) > 0.3 && frames++ < 30 * 60) {
@@ -328,6 +332,7 @@ test('save inventory and ground rewards share one unique item identity namespace
 
 test('long encounters keep ground rewards bounded and preserve a loadable save', () => {
   const game = fresh(); const template = { ...game.state.enemies[0]! };
+  game.state.player.x = 0; game.state.player.z = 25;
   for (let i = 0; i < 240; i++) {
     game.state.enemies = [{ ...template, x: 0, z: 23, hp: 1, elite: true, cooldown: 100 }];
     advance(game, 0.5, { attack: true, aimZ: 20 });
