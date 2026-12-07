@@ -1,0 +1,49 @@
+# Opening production pass
+
+**Design decision — December 7, 2026.** The owner authorized continuing fully after reviewing the first playable. The verified baseline is merged before this work. This plan applies the existing game bible and quality bar to the next coherent production pass; it does not declare the final AAA production milestone complete.
+
+## Player outcome
+
+The opening should establish a place worth exploring, teach combat through deliberate encounters, and offer a reward that changes how the Ashwarden fights. The campaign keeps its seven-chapter descent while gaining persistent discoveries and clearer identities. Character movement, physical materials, lighting, sound, and interface feedback must support that experience together.
+
+## Authored exploration and progression
+
+- Expand chapter I with a safe arrival, named regions, a processional approach, its established ward routes, an optional guarded reward pocket, and the Bellkeeper climax. Preserve the original chapter's core objective coordinates so legacy checkpoints remain intelligible.
+- Give all seven chapters placed memory discoveries and one-use caches. Reading, opening, rewards, completion state, and journal entries must be real game state. Interaction uses the existing E control and obeys nearby combat/guard requirements.
+- Add named optional elite encounters and deliberate rewards. Additional health alone does not establish encounter identity.
+- Introduce three explicit relic powers: a delayed Nova echo, chained Lance pressure, and an ember trail from Ashstep. Each power must change authoritative combat, have readable feedback, and be described by the same content definition used by the interface.
+- Protect valuable equipment with a functional item lock. Locked or equipped items cannot be salvaged.
+- Migrate valid version-1 saves into version 2 under the existing browser-storage namespace. Preserve progression and item identity; migrate old unbound arrival checkpoints to the new safe approach. Validate new discovery and power fields before accepting them.
+
+## Visual production direction
+
+The opening's vocabulary is cold weathered limestone and slate, blackened iron, worn bronze, ash, isolated practical flame, broken tracery, and funerary sculpture. Material variation must describe age and construction. Fine voxels remain visible at damaged edges and sculpted surfaces; oversized toy-like blocks remain outside the direction.
+
+Author landmarks and dressing around the actual traversable layout: a monumental arrival, processional floor motifs, recessed memorial sculpture, chapel furniture, fallen architectural fragments, ward reliquaries, and the Bellkeeper's bell apparatus. Add realm-specific architectural pieces to the remaining chapters: archive storage and wet surfaces, furnace machinery, ossuary niches, living roots, astronomical instruments, and the final throne circuit.
+
+New geometry must preserve a clear combat floor. Solid decorations belong outside traversal or correspond to simulation obstacles; small surface debris stays below a foot-obstructing height. Foreground architecture remains cut away. Batching, shared geometry, bounded materials, and disposal remain requirements.
+
+## Character and audio presentation
+
+Replace the common rigid body recipe with distinct sculpted profiles for the Ashwarden, husk, stalker, acolyte, brute, and keeper. Use articulated shoulders, elbows, hips, knees, ankles, and head motion, with poses tied to actual movement, windup, attack, damage, and dodge state. Merge cached rigid voxel parts into a shared skinned mesh per archetype so articulation does not multiply material draws. Measure actual triangle and resource counts.
+
+Extend the original procedural audio with chapter-sensitive harmonic atmosphere and restrained threat-dependent layers. Preserve gesture unlock, true mute, pause behavior, a finite voice budget, and explicit cleanup. This is procedural audio development; professional recorded performances and a final authored sound library remain later production work.
+
+## Interface and camera
+
+Show named-area arrival feedback, nearby discovery/cache prompts, readable discovery panels, a persistent journal collection, named elite information, and explicit relic-power descriptions. Preserve modal pause, input isolation, keyboard focus restoration, and text readability at 1280×720.
+
+Expose actual controls for HUD scale, camera framing, and camera-shake intensity. Reduced motion remains a stronger override. Preference changes that do not alter render resolution must not unnecessarily recreate render targets. New options require validation, persistence, and working behavior.
+
+## Evidence required for delivery
+
+1. Strict types, meaningful simulation/geometry tests, and the production build pass.
+2. The ordinary-action campaign regression still completes all seven chapters without forcing progression, health, damage, or positions.
+3. New tests cover discovery/cache uniqueness, guarded interaction, relic behavior, item locks, version-1 migration, malformed version-2 data, and reachability of the expanded route.
+4. The built application passes browser input, menu, save/continue, settings, and completion checks. Inspect the actual opening, named landmarks, character silhouettes, combat poses, discoveries, and equipment at default and smaller desktop viewports.
+5. Repeated world replacement and caches remain bounded. Report measured geometry/draw/resource evidence without turning software-renderer results into target-GPU claims.
+6. Publish the exact tested files, actual runtime captures, updated player instructions, and an accurate validation report. Do not substitute artwork for implementation evidence.
+
+## Remaining acceptance boundaries
+
+The production-quality opening milestone ultimately requires representative human playtesting, agreed visual-reference review, target-hardware profiling, and final authored asset/audio work. This pass should materially advance those requirements while documenting what was observed and what still needs that evidence. Seven expanded configurations alone do not establish a finished commercial-length campaign.
