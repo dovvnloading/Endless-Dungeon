@@ -52,3 +52,34 @@ test('same asset shares resources, dropped instances ground correctly, and facto
   assert.equal(geometryDisposals, 2); assert.equal(materialDisposals, 1);
   assert.throws(() => factory.create('vigil-longsword'));
 });
+
+test('the Shift Bell clapper remains physically joined to its crown after voxel sampling', () => {
+  const geometry = createStarterGeometry('shift-bell');
+  try {
+    const positions = geometry.getAttribute('position');
+    // Weld coincident face vertices for this inspection; material and normal seams
+    // must not disguise a detached clapper as a continuous physical sculpture.
+    const keys = Array.from({ length: positions.count }, (_, i) =>
+      [positions.getX(i), positions.getY(i), positions.getZ(i)].map(value => Math.round(value * 1e6)).join(','));
+    const neighbors = new Map<string, Set<string>>();
+    const indices = geometry.index!;
+    for (let i = 0; i < indices.count; i += 3) {
+      const triangle = [keys[indices.getX(i)], keys[indices.getX(i + 1)], keys[indices.getX(i + 2)]];
+      for (let j = 0; j < 3; j++) {
+        const key = triangle[j], next = triangle[(j + 1) % 3];
+        if (!neighbors.has(key)) neighbors.set(key, new Set());
+        if (!neighbors.has(next)) neighbors.set(next, new Set());
+        neighbors.get(key)!.add(next); neighbors.get(next)!.add(key);
+      }
+    }
+    const first = keys[0];
+    const reached = new Set([first]);
+    const pending = [first];
+    while (pending.length) {
+      for (const neighbor of neighbors.get(pending.pop()!)!) {
+        if (!reached.has(neighbor)) { reached.add(neighbor); pending.push(neighbor); }
+      }
+    }
+    assert.equal(reached.size, neighbors.size, 'bell shell, hanging stem and clapper form one connected surface');
+  } finally { geometry.dispose(); }
+});

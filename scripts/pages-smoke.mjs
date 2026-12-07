@@ -28,6 +28,12 @@ let base;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
+const checkBundledFonts = async () => {
+  await page.waitForFunction(() => document.fonts.status === 'loaded', undefined, { timeout: 45_000 });
+  const fonts = await page.evaluate(() => Array.from(document.fonts).filter(font => font.status === 'loaded').map(font => font.family));
+  assert.ok(fonts.some(family => family.includes('Cinzel')), 'Title font must load from the project path.');
+  assert.ok(fonts.some(family => family.includes('Manrope')), 'Interface font must load from the project path.');
+};
 
 await mkdir(evidence, { recursive: true });
 try {
@@ -135,10 +141,7 @@ try {
   assert.ok(navigation?.ok());
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
   assert.equal((await snapshot()).phase, 'menu');
-  await page.evaluate(() => document.fonts.ready);
-  const fonts = await page.evaluate(() => Array.from(document.fonts).filter(font => font.status === 'loaded').map(font => font.family));
-  assert.ok(fonts.some(family => family.includes('Cinzel')), 'Title font must load from the project path.');
-  assert.ok(fonts.some(family => family.includes('Manrope')), 'Interface font must load from the project path.');
+  await checkBundledFonts();
   for (const type of ['script', 'stylesheet', 'font']) {
     assert.ok([...responses.values()].some(response => response.type === type && response.status === 200), `No ${type} loaded.`);
   }
@@ -182,9 +185,12 @@ try {
   await page.locator('[data-action="quit"]').filter({ visible: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
   assert.ok(await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:v1')));
-  await page.reload({ waitUntil: 'networkidle' });
+  // Reload readiness is the new document's rendered game and bundled fonts.
+  const reloaded = await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
+  assert.ok(reloaded?.ok(), 'Project reload must return a successful navigation response.');
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
-  assert.equal(new URL(page.url()).pathname, base.pathname);
+  await checkBundledFonts();
+  assert.equal(page.url(), base.href);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   assert.equal((await snapshot()).chapter, first.chapter);

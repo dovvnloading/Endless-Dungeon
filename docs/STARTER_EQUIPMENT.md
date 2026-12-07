@@ -49,3 +49,13 @@ See the repository quality bar for permanent acceptance requirements. Equipped m
 The canonical test suite covers the twelve unique geometries, bounded mesh resolution and material data, cache disposal, seeded chapter pools, supported stats and v2 save validation. The browser smoke suite constructs a test-only, validated checkpoint with the twelve items in inventory and on walkable ground. It seeds an isolated browser context before boot and verifies the exact checkpoint before Continue, preventing the previous session's legitimate pagehide/visibility/autosave handlers from replacing the test data. It captures the real world and each slot filter at 1440×900, and the inventory at 1280×720, as starter-loot-* artifacts. It asserts twelve distinct loaded image sources and ground labels, viewport containment and absence of runtime/shader errors. This fixture proves the assets are connected to the actual presentation; it is not an earned campaign, a subjective art signoff or a GPU performance benchmark.
 
 The complete local `npm run test:e2e` still runs both journeys. CI runs `--baseline-only` and `--starter-only` on separate runners, retaining the original assertion and screenshot coverage, reports and deployment dependency. Both are mandatory for publication. Browser navigation checks a successful document response and the game's actual completed boot; it does not depend on the `networkidle` heuristic. Cold software-rendered boot has a bounded 90-second allowance, while existing gameplay waits and screenshot deadlines remain unchanged.
+
+## Inspection follow-up
+
+The selected item now has a visible 96×96 portrait beside its name and rarity, inside the scrollable properties region. Equip, protection and salvage actions remain outside that region so a long description cannot push them out of reach. Older equipment retains its original icon fallback.
+
+Critical chance and movement bonuses use fractional percentages in both properties and replacement comparisons: a stored multiplier of `0.025` displays as `2.5%`. Ember regeneration includes `ember/s`; the character sheet uses the same critical-chance precision. The authoritative statistics and balance values are unchanged.
+
+The Shift Bell's hanging stem now joins its crown after voxel sampling. A topology regression inspects the generated surface to catch a detached clapper. Other sculpts retain their established silhouettes and materials.
+
+Browser verification uses successful document navigation, actual rendered frames and loaded bundled fonts for startup/reload readiness. It retains the full checkpoint, Continue, input and runtime-error requirements. See [the equipment review record](STARTER_EQUIPMENT_REVIEW.md) for exact evidence and remaining production work.

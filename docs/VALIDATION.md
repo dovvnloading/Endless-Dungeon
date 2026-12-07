@@ -10,6 +10,12 @@ The initial v0.3 candidate, [`b7921874e7d8429b36692a32111b4c1bdf88473e`](https:/
 
 The native screenshots and detailed results below come from the pull-request run. They are attached to that immutable candidate, rather than presented as a claim about an untested later commit. Final review also isolates the fatal-error fallback from underlying controls and strengthens focus, settled-title, navigation, and small-desktop assertions. Current-head checks and the merge record are available on [PR #3](https://github.com/dovvnloading/Endless-Dungeon/pull/3); the [main workflow](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) records deployment and subsequent live verification.
 
+### Published build and live-check follow-up
+
+The final application at merged commit [`d72bb5be`](https://github.com/dovvnloading/Endless-Dungeon/commit/d72bb5be01895380e3bd85eab0c7c2dacca55b61) passed **55 automated tests and all 36 browser groups** in [main run 47903487284](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/47903487284). Its application bundle is `index-DRhkV4LU.js`. Pages deployment succeeded, and direct browser inspection confirmed the public title, How to play, Save files, and reload with no console errors. The delayed final-head [PR run 47903790791](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/47903790791) also completed all prepublication gates successfully.
+
+The first two automated live-site attempts passed packaged resources, title/fonts, and real movement/combat, then stopped at the same 30-second `page.reload` wait for `networkidle`. Both failure reports contain empty error/warning arrays, but neither is claimed as a complete live pass. The follow-up test waits for the new document, a successful HTTP response, actual rendered game frames, and loaded bundled fonts; saved progress, the exact project path, Continue, and runtime-error assertions remain required. This follows [Playwright's guidance to assert application readiness](https://playwright.dev/docs/api/class-page). Product code and deployment gates are unchanged by this test-harness correction. The current main workflow records the follow-up verification result.
+
 ## Canonical checks
 
 `npm run check` passed strict TypeScript, **55 automated tests**, and the optimized production build. The committed lockfile and exact dependency versions are retained. Fonts, rendering code, favicon, and third-party notices are included in the distribution, with no runtime CDN dependency.
@@ -58,7 +64,7 @@ Two captures are retained unchanged from the browser output:
 | [How to play](media/how-to-play-v0_3.png) | 1280×720, production browser smoke, initial v0.3 candidate |
 | [Save import preview](media/save-import-v0_3.jpg) | 1280×720, real exported checkpoint selected through the file input on a second origin |
 
-The initial `title.png` included the tail of the boot fade; it is not used as a settled-title illustration. Final smoke waits for the boot layer to disappear and captures the small-desktop title with Continue available. The Pages gameplay image was captured immediately after Continue, with arrival/recovery toasts present. Earlier README scene illustrations remain labeled as v0.2 captures; this pass does not claim replacement art.
+The initial `title.png` included the tail of the boot fade; it is not used as a settled-title illustration. Final main smoke waited for that layer to disappear and captured the settled title at 1440×900 and the saved-descent title at 1280×720. Both were inspected: Begin and Continue occupy separate visible rows, supporting actions remain accessible, and the hardware guidance clears the footer without overlap. The Pages gameplay image was captured immediately after Continue, with arrival/recovery toasts present. Earlier README scene illustrations remain labeled as v0.2 captures; this pass does not claim replacement art.
 
 ## Environment, reproduction, and limits
 

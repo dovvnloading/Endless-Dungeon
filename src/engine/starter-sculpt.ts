@@ -282,7 +282,8 @@ function shiftBell(): VoxelVolume {
   v.fill((x, y, z) => between(y, -0.253, -0.21) && between(Math.hypot(x, z), 0.157, 0.211), M.copper);
   v.fill((x, y, z) => between(y, -0.258, -0.172) && x > 0.04 && abs(z - x * 0.24) < 0.012, 0);
   v.ellipsoid(0, 0.125, 0, 0.079, 0.04, 0.079, M.iron);
-  v.box(0, -0.102, 0, 0.029, 0.32, 0.029, M.iron, 0.006);
+  // The hanging stem overlaps the crown after 12 mm voxel sampling.
+  v.box(0, -0.102, 0, 0.029, 0.40, 0.029, M.iron, 0.006);
   v.ellipsoid(0, -0.237, 0, 0.048, 0.061, 0.048, M.copper);
   v.box(0, 0.207, 0, 0.07, 0.15, 0.065, M.leather, 0.014);
   for (const y of [0.175, 0.23, 0.27]) v.box(0, y, 0, 0.079, 0.022, 0.074, M.red, 0.008);

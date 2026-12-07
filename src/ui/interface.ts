@@ -66,8 +66,8 @@ function percent(value: number, max: number): number {
 }
 
 function formatStat(key: string, value: number): string {
-  if (key === 'critChance') return `${Math.round(value * 100)}%`;
-  if (key === 'moveSpeed' || key === 'manaRegen') return `${Math.round(value * 100) / 100}`;
+  if (key === 'critChance' || key === 'moveSpeed') return `${Math.round(value * 1000) / 10}%`;
+  if (key === 'manaRegen') return `${Math.round(value * 100) / 100} ember/s`;
   return `${Math.round(value)}`;
 }
 
@@ -547,7 +547,7 @@ export class GameUI {
     const equippedIds = new Set(Object.values(player.equipment).map((item) => item?.id));
     const refill = getFlaskRefillPrompt(state);
     const canRefill = refill?.canUse ?? false;
-    return `<div class="ed-character-strip"><span class="ed-character-level">${String(player.level).padStart(2, '0')}<small>LEVEL</small></span><div class="ed-character-stat">${icon('sword')}<strong>${Math.round(player.damage)}</strong><span>Damage</span></div><div class="ed-character-stat">${icon('shield')}<strong>${Math.round(player.armor)}</strong><span>Armor</span></div><div class="ed-character-stat">${icon('ash')}<strong>${Math.round(player.maxHp)}</strong><span>Life</span></div><div class="ed-character-stat">${icon('spark')}<strong>${Math.round(player.critChance * 100)}%</strong><span>Critical</span></div><div class="ed-gold">${icon('coin')}<strong>${player.gold.toLocaleString()}</strong><span>gold</span></div></div>
+    return `<div class="ed-character-strip"><span class="ed-character-level">${String(player.level).padStart(2, '0')}<small>LEVEL</small></span><div class="ed-character-stat">${icon('sword')}<strong>${Math.round(player.damage)}</strong><span>Damage</span></div><div class="ed-character-stat">${icon('shield')}<strong>${Math.round(player.armor)}</strong><span>Armor</span></div><div class="ed-character-stat">${icon('ash')}<strong>${Math.round(player.maxHp)}</strong><span>Life</span></div><div class="ed-character-stat">${icon('spark')}<strong>${formatStat('critChance', player.critChance)}</strong><span>Critical</span></div><div class="ed-gold">${icon('coin')}<strong>${player.gold.toLocaleString()}</strong><span>gold</span></div></div>
       <div class="ed-loadout">${(['weapon', 'armor', 'relic'] as const).map((slot) => {
         const item = player.equipment[slot];
         return `<button class="ed-equipment-slot ${item ? `ed-rarity-${item.rarity}` : ''}" data-action="select-equipped" data-id="${escape(item?.id ?? '')}" data-focus-key="slot-${slot}" ${item ? '' : 'disabled'}><span class="ed-equipment-icon">${itemArtwork(item, slot)}</span><span><small>${slot}</small><strong>${escape(item?.name ?? 'Empty slot')}</strong></span>${item ? icon('check', 'ed-equipped-check') : ''}</button>`;
@@ -562,7 +562,7 @@ export class GameUI {
     const current = this.state?.player.equipment[item.slot];
     const power = RELIC_POWERS.find((entry) => entry.id === item.power);
     const replacedPower = !equipped && current?.power !== item.power ? RELIC_POWERS.find((entry) => entry.id === current?.power) : undefined;
-    return `<div class="ed-item-detail-scroll" data-item-id="${escape(item.id)}" tabindex="0" role="region" aria-label="${escape(item.name)} properties and comparison" data-focus-key="item-properties"><div class="ed-item-detail-mark ed-rarity-${item.rarity}">${itemArtwork(item, item.slot)}</div><div class="ed-eyebrow ed-rarity-${item.rarity}">${escape(item.rarity)} ${escape(item.slot)} · LEVEL ${item.level}</div><h3 class="ed-rarity-${item.rarity}">${escape(item.name)}</h3><p class="ed-item-flavor">${escape(item.description)}</p><div class="ed-item-stats">${Object.keys({ ...current?.stats, ...item.stats }).filter((key) => ((item.stats as Record<string, number | undefined>)[key] ?? 0) !== 0 || (!equipped && ((current?.stats as Record<string, number | undefined> | undefined)?.[key] ?? 0) !== 0)).map((key) => {
+    return `<div class="ed-item-detail-scroll" data-item-id="${escape(item.id)}" tabindex="0" role="region" aria-label="${escape(item.name)} properties and comparison" data-focus-key="item-properties"><div class="ed-item-detail-heading${item.assetId ? ' ed-has-art' : ''}"><div class="ed-item-detail-mark ed-rarity-${item.rarity}">${itemArtwork(item, item.slot)}</div><div><div class="ed-eyebrow ed-rarity-${item.rarity}">${escape(item.rarity)} ${escape(item.slot)} · LEVEL ${item.level}</div><h3 class="ed-rarity-${item.rarity}">${escape(item.name)}</h3></div></div><p class="ed-item-flavor">${escape(item.description)}</p><div class="ed-item-stats">${Object.keys({ ...current?.stats, ...item.stats }).filter((key) => ((item.stats as Record<string, number | undefined>)[key] ?? 0) !== 0 || (!equipped && ((current?.stats as Record<string, number | undefined> | undefined)?.[key] ?? 0) !== 0)).map((key) => {
       const number = (item.stats as Record<string, number | undefined>)[key] ?? 0;
       const previous = (current?.stats as Record<string, number | undefined> | undefined)?.[key] ?? 0;
       const difference = number - previous;
