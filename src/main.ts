@@ -82,7 +82,11 @@ async function boot(): Promise<void> {
   const save = (): void => {
     if (frameFailed || !userStarted || engine.state.phase === 'menu') return;
     const success = writeStorage(SAVE_KEY, engine.serialize());
-    if (success) ui.setHasSave(true);
+    if (success) {
+      ui.setHasSave(true);
+      ui.setCheckpointSummary({ chapter: engine.state.chapter, level: engine.state.player.level,
+        memories: engine.state.discovery.memoryIds.length, completed: engine.state.phase === 'victory' });
+    }
     else if (!saveWarningShown) { ui.toast('Browser storage is unavailable. You can play, but this descent cannot be saved.', 'warning'); saveWarningShown = true; }
   };
   const refresh = () => ui.update(engine.state, 0);
@@ -93,7 +97,7 @@ async function boot(): Promise<void> {
       void audio.unlock();
       const stored = readStorage(SAVE_KEY);
       if (stored && engine.loadSave(stored)) { userStarted = true; input?.clear(); refresh(); focusWorld(); }
-      else { ui.toast('This checkpoint could not be read. Begin a new descent to start safely.', 'warning'); ui.setHasSave(false); }
+      else { ui.toast('This checkpoint could not be read. Begin a new descent to start safely.', 'warning'); ui.setHasSave(false); ui.setCheckpointSummary(null); }
     },
     pause: () => { engine.pause(); input?.clear(); save(); audio.setActive(false); refresh(); },
     resume: () => {
@@ -128,7 +132,11 @@ async function boot(): Promise<void> {
       userStarted = true;
       input?.clear(); ui.closePanel(false); void audio.unlock();
       const stored = writeStorage(SAVE_KEY, engine.serialize());
-      if (stored) ui.setHasSave(true);
+      if (stored) {
+        ui.setHasSave(true);
+        ui.setCheckpointSummary({ chapter: engine.state.chapter, level: engine.state.player.level,
+          memories: engine.state.discovery.memoryIds.length, completed: engine.state.phase === 'victory' });
+      }
       else saveWarningShown = true;
       refresh(); focusWorld();
       const result = {
@@ -154,7 +162,10 @@ async function boot(): Promise<void> {
     },
     onPanelChanged: () => { input?.clear(); audio.ui(); },
   }, settings);
-  ui.setHasSave(readStorage(SAVE_KEY) !== null);
+  const savedCheckpoint = readStorage(SAVE_KEY);
+  const inspectedCheckpoint = savedCheckpoint ? prepareCheckpoint(savedCheckpoint) : null;
+  ui.setHasSave(inspectedCheckpoint?.ok === true);
+  ui.setCheckpointSummary(inspectedCheckpoint?.ok ? inspectedCheckpoint.checkpoint : null);
   refresh();
   input = new GameInput(renderer.canvas, renderer, () => frameFailed || contextLost || ui.isBlockingInput, shortcut => {
     if (frameFailed) return;

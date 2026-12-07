@@ -6,6 +6,7 @@ export const MAX_CHECKPOINT_FILE_BYTES = 720_000;
 
 export interface PreparedCheckpoint {
   serialized: string;
+  chapter: number;
   chapterName: string;
   level: number;
   memories: number;
@@ -31,6 +32,7 @@ export function prepareCheckpoint(serialized: string): CheckpointInspection {
     checkpoint: {
       // Re-encode validated state: legacy saves receive the existing migration once.
       serialized: candidate.serialize(),
+      chapter: state.chapter,
       chapterName: `Chapter ${CHAPTERS[state.chapter]!.numeral} · ${CHAPTERS[state.chapter]!.title}`,
       level: state.player.level,
       memories: state.discovery.memoryIds.length,

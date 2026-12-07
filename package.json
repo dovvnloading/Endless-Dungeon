@@ -17,6 +17,7 @@
     "test:input": "node scripts/input-review.mjs",
     "test:release": "node scripts/release-review.mjs",
     "test:pages": "node scripts/pages-smoke.mjs",
+    "test:ui": "node scripts/ui-review.mjs",
     "test:production": "node scripts/production-review.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },

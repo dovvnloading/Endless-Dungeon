@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { spawn, execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
+import { assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
 const suite = process.argv[2] ?? 'all';
 assert.ok(['all', '--baseline-only', '--starter-only'].includes(suite), 'Unknown browser suite: ' + suite);
@@ -76,11 +77,8 @@ try {
     await page.getByRole('heading', { name: 'How to play', exact: true }).waitFor();
     assert.equal(await page.locator('.ed-guide-controls .ed-control').count(), 10);
     assert.equal(await page.locator('[data-node="menu"]').evaluate(node => node.inert), true);
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-action') === 'close');
-    await page.keyboard.press('Shift+Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'toggle-guide');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'close');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-action') === 'toggle-guide');
+    await assertModalFocusLoop(page);
     await page.keyboard.press('Escape');
     assert.equal((await snapshot()).phase, 'menu');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'guide');
@@ -124,6 +122,9 @@ try {
     assert.equal(await page.locator('.ed-dialog-content').evaluate(node => node.scrollTop), guideScroll);
     await page.getByRole('button', { name: 'Show field notes', exact: true }).click();
     await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor();
+    assert.equal((await snapshot()).time, guidePause.time);
+    await page.keyboard.press('Escape');
     await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
     await page.locator('[data-node="controls-hint"]').waitFor({ state: 'visible' });
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -147,7 +148,7 @@ try {
     record('nova consumes ember and dodge starts its real cooldown');
 
     await page.keyboard.press('KeyI');
-    await page.getByRole('heading', { name: 'The Ashwarden', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
     const pausedTime = (await snapshot()).time;
     await page.waitForTimeout(350);
     assert.equal((await snapshot()).time, pausedTime);
@@ -158,7 +159,7 @@ try {
     record('equipment is real, modal input pauses simulation, and Escape resumes');
 
     await page.keyboard.press('KeyT');
-    await page.getByRole('heading', { name: 'The living ember', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Talents', exact: true }).waitFor();
     assert.equal(await page.locator('.ed-talent-card').count(), 9);
     await page.keyboard.press('Escape');
     await page.keyboard.press('KeyJ');
@@ -177,9 +178,10 @@ try {
     await page.screenshot({ path: new URL('settings-1280.png', evidence).pathname, timeout: screenshotTimeout });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor();
+    assert.equal((await snapshot()).phase, 'paused');
     record('quality and reduced motion settings persist; smaller desktop layout fits');
 
-    await page.keyboard.press('Escape');
     await page.locator('[data-action="quit"]').filter({ visible: true }).click();
     await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
     assert.deepEqual(page.viewportSize(), { width: 1280, height: 720 });
@@ -287,13 +289,13 @@ try {
           actionsVisible: [...node.querySelectorAll('.ed-item-actions, .ed-item-actions > button')].every(visible),
           fits: region.scrollWidth <= region.clientWidth + 1,
           stats: Object.fromEntries([...node.querySelectorAll('.ed-item-stats > div')].map(row => [row.querySelector('span').textContent, {
-            value: row.querySelector('strong').textContent, difference: row.querySelector('small')?.textContent ?? null,
+            value: row.querySelector('[data-stat-value]').textContent, difference: row.querySelector('[data-stat-delta]')?.textContent ?? null,
           }])),
         };
       });
       assert.equal(detail.id, item.id); assert.equal(detail.selected, 'true'); assert.equal(detail.name, item.name);
       assert.equal(detail.source, detail.cardSource, 'the selected portrait must represent the selected item');
-      assert.equal(Math.round(detail.width), 96); assert.equal(Math.round(detail.height), 96);
+      assert.ok(detail.width >= 96 && detail.height >= 96, 'inspection artwork must remain large enough to read');
       assert.ok(detail.artVisible && detail.nameVisible && detail.actionsVisible && detail.fits,
         `${item.name} at ${page.viewportSize().width}×${page.viewportSize().height}: art=${detail.artVisible}, name=${detail.nameVisible}, actions=${detail.actionsVisible}, horizontalFit=${detail.fits}`);
       return detail;
@@ -338,7 +340,7 @@ try {
     expectStat(details.get('sounding-sabre'), 'Movement speed', '+1.5%');
     expectStat(details.get('hearth-lantern'), 'Ember regeneration', '+1.4 ember/s');
     expectStat(details.get('kilnward-cuirass'), 'Ember regeneration', '+0.55 ember/s');
-    record('all twelve authored ground items, distinct portraits, and selected 96px artwork match their real item identities');
+    record('all twelve authored ground items, distinct portraits, and readable selected artwork match their real item identities');
 
     await filterSlot('weapon');
     await equipStarter('vigil-longsword');
@@ -394,7 +396,7 @@ try {
     await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
     await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
     await page.keyboard.press('KeyI');
-    await page.getByRole('heading', { name: 'The Ashwarden', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
     for (const assetId of ['vigil-longsword', 'pilgrim-jack', 'hearth-lantern']) {
       assert.equal(await page.locator('.ed-equipment-slot[data-id="' + starter(assetId).id + '"] .ed-item-art').count(), 1);
     }
@@ -417,7 +419,7 @@ try {
       return Math.hypot(player.x - point.x, player.z - point.z) < 1.5;
     }, ground);
     await page.keyboard.press('KeyI');
-    await page.getByRole('heading', { name: 'The Ashwarden', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
     const pickedSave = await savedCheckpoint();
     assert.deepEqual(pickedSave.player.inventory.find(item => item.id === ground.item.id), ground.item);
     assert.equal(pickedSave.loot.some(drop => drop.id === ground.id), false);
@@ -435,7 +437,7 @@ try {
     await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
     await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
     await page.keyboard.press('KeyI');
-    await page.getByRole('heading', { name: 'The Ashwarden', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
     assert.equal(await page.locator('.ed-item-card[data-id="' + ground.item.id + '"]').count(), 0);
     const continuedSave = await savedCheckpoint();
     assert.equal(continuedSave.loot.some(drop => drop.id === ground.id), false);
