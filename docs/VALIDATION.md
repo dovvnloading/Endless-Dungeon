@@ -41,6 +41,8 @@ The deterministic run completed seven chapters with 185 kills, 41 found items, l
 
 The run recorded **zero console warnings and zero errors**. Screenshots were inspected at 1440×900 and 1280×720. Browser evidence and a structured report are generated under the ignored `artifacts/` directory; CI uploads these artifacts.
 
+Routine evidence screenshots have a separate, bounded **90-second capture budget**. The first GitHub run initialized the game but exceeded Playwright's 30-second default while capturing gameplay on its software-rendered runner. The capture budget was increased without changing gameplay assertions, the 45-second state waits, viewports, graphics presets, or PNG evidence. This accommodates evidence capture; it is not a frame-rate or responsiveness guarantee. Current remote workflow results are visible on [pull request #1](https://github.com/dovvnloading/Endless-Dungeon/pull/1).
+
 The UI was additionally checked in isolated browser fixtures for focus trapping/restoration, equipment comparisons including lost stats, action callbacks, skill-tile focus followed by movement, outcome → journal → outcome transitions, and narrow-layout overflow. Those fixture images are not used as game-render evidence.
 
 ## Production renderer and chapter restoration

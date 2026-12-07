@@ -18,6 +18,8 @@ let page;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
+// Software-rendered capture can outlast Playwright's default on busy CI runners.
+const screenshotTimeout = 90_000;
 
 try {
   let ready = false;
@@ -47,7 +49,7 @@ try {
   await page.goto(base, { waitUntil: 'networkidle' });
   await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
   assert.equal((await snapshot()).phase, 'menu');
-  await page.screenshot({ path: new URL('title.png', evidence).pathname });
+  await page.screenshot({ path: new URL('title.png', evidence).pathname, timeout: screenshotTimeout });
   record('production title renders and initializes WebGL2');
 
   await page.getByRole('button', { name: 'Begin the descent', exact: true }).click();
@@ -56,7 +58,7 @@ try {
   const first = await snapshot();
   assert.ok(first.enemies > 0);
   assert.ok(await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:v1')));
-  await page.screenshot({ path: new URL('gameplay.png', evidence).pathname });
+  await page.screenshot({ path: new URL('gameplay.png', evidence).pathname, timeout: screenshotTimeout });
   record('new descent spawns a real encounter and writes a checkpoint');
 
   await page.keyboard.down('KeyD');
@@ -82,7 +84,7 @@ try {
   await page.waitForTimeout(350);
   assert.equal((await snapshot()).time, pausedTime);
   assert.equal((await snapshot()).phase, 'paused');
-  await page.screenshot({ path: new URL('equipment.png', evidence).pathname });
+  await page.screenshot({ path: new URL('equipment.png', evidence).pathname, timeout: screenshotTimeout });
   await page.keyboard.press('Escape');
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   record('equipment is real, modal input pauses simulation, and Escape resumes');
@@ -93,7 +95,7 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('KeyJ');
   assert.equal(await page.locator('.ed-chapter-tab').count(), 7);
-  await page.screenshot({ path: new URL('chronicle.png', evidence).pathname });
+  await page.screenshot({ path: new URL('chronicle.png', evidence).pathname, timeout: screenshotTimeout });
   await page.keyboard.press('Escape');
   record('talents and all seven chapter entries are reachable');
 
@@ -104,7 +106,7 @@ try {
   const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('endless-dungeon:settings:v1')));
   assert.equal(settings.quality, 'low'); assert.equal(settings.reducedMotion, true);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.screenshot({ path: new URL('settings-1280.png', evidence).pathname });
+  await page.screenshot({ path: new URL('settings-1280.png', evidence).pathname, timeout: screenshotTimeout });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.keyboard.press('Escape');
   record('quality and reduced motion settings persist; smaller desktop layout fits');
