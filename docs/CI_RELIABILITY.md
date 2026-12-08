@@ -10,6 +10,7 @@ The failure history contains distinct causes:
 | --- | --- | --- |
 | One cumulative 20-minute job budget for build/install and four browser suites | [PR job 147538097494](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/48083640550/job/147538097494) was cancelled during passing recovery checks; [push job 147538023574](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/48083620867/job/147538023574) reached Pages checks before the same deadline | Independent bounded browser jobs, all required by the overall gate |
 | Duplicate complete workflows on every feature push and PR update | Both runs above tested the same feature revision, `77fd515` | Push trigger limited to main; PRs and manual dispatches retain full validation |
+| Repeated system-package installation depended on a slow Ubuntu mirror | The same PR job spent over nine minutes fetching fonts and ALSA from its EC2 Ubuntu mirror; its Chromium downloads then took eight seconds | Browser jobs use the official `mcr.microsoft.com/playwright:v1.65.2-noble` image with browsers and system dependencies already installed |
 | Native screenshots stalled after fonts had loaded | [Atmosphere PR job](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/48083640550/job/147538096641) failed in Chapter II, while the [same revision's push job](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/48083620867/job/147538023185) failed on the first opening capture | Shared Chromium launch configuration restores the normal separate GPU process; per-stage timing and attempted-scene diagnostics make any remaining failure identifiable |
 | Browser lifecycle waits were used as game-readiness signals | [Earlier live-site job](https://github.com/dovvnloading/Endless-Dungeon/actions/runs/47903487284/job/146939163501) timed out waiting for network idle after deployment and initial play passed | Existing shared navigation helper separately checks the successful HTTP document and actual rendered game readiness |
 
@@ -19,11 +20,13 @@ Earlier fixture mistakes were real and had already been corrected: installing a 
 
 1. Install the lockfile, run strict types and simulation tests, and build once.
 2. Upload `endless-dungeon-browser-build`, including `dist/` and license notices.
-3. Each browser job downloads this same artifact and runs its existing canonical command. Jobs keep independent 15–30 minute budgets and `fail-fast: false` so unrelated evidence survives a failure.
+3. Each browser job downloads this same artifact and runs its existing canonical command in the official Playwright image matching the locked dependency version. Node.js 24 and `npm ci` remain explicit; the image provides the browser binaries and system libraries without running apt for every suite. Jobs keep independent 15–30 minute budgets and `fail-fast: false` so unrelated evidence survives a failure.
 4. The stable **Types, simulation, build, and browser** check explicitly requires both the build and the complete browser matrix to succeed. Failed, cancelled, and skipped prerequisites cannot satisfy it.
 5. Only a successful main run packages that artifact for Pages. The live-site job separately checks the published URL.
 
 Evidence and Pages packages include the run attempt in their names so retries cannot collide with earlier uploads. A full rerun replaces the stable build artifact for that same workflow run; retries of browser jobs continue to consume the successfully built artifact.
+
+When updating Playwright, update both browser-job image tags alongside `package.json` and the lockfile. The image does not replace the npm package; its version must match the browser revision that the package expects. See the [official Docker guidance](https://playwright.dev/docs/docker). Container downloads still depend on registry availability; this removes repeated apt resolution and package installation rather than claiming an offline pipeline.
 
 All browser scripts use `scripts/browser-launch.mjs`. Chromium continues to use SwiftShader, the same viewports, and the same quality settings. The GPU service uses Chromium's default separate process; `--in-process-gpu` is intentionally absent. That flag puts GPU work into a thread in the browser process, reducing isolation from screenshot/navigation commands. Removing it is not a performance claim about player hardware.
 

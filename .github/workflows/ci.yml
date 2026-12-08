@@ -55,6 +55,14 @@ jobs:
     name: ${{ matrix.name }}
     needs: build
     runs-on: ubuntu-24.04
+    # Match package-lock.json. Browsers and system libraries are baked in;
+    # slow apt mirrors must not consume each suite's execution budget.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --init --ipc=host
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       # Preserve every suite's result and evidence when another suite fails.
@@ -108,9 +116,6 @@ jobs:
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: endless-dungeon-browser-build
-
-      - name: Install browser and system dependencies
-        run: npx playwright install --with-deps chromium
 
       - name: Run the browser suite
         run: ${{ matrix.command }}
@@ -185,6 +190,12 @@ jobs:
     name: Verify the live playable site
     needs: deploy
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --init --ipc=host
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 15
     permissions:
       contents: read
@@ -202,9 +213,6 @@ jobs:
 
       - name: Install locked dependencies
         run: npm ci
-
-      - name: Install browser and system dependencies
-        run: npx playwright install --with-deps chromium
 
       - name: Play, save, reload, and continue on the published site
         env:
