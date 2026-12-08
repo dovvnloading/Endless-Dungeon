@@ -157,9 +157,12 @@ try {
     await waitState(() => document.querySelector('[data-node=interaction-text]').textContent === 'Remember');
     await capture('hearth-memory-prompt');
     await page.keyboard.press('KeyE');
+    const readMemory = page.locator('.ed-memory-toast [data-action=read-memory]');
+    // Focus keeps the timed toast available while software rendering processes the checks.
+    await readMemory.focus();
     await waitState(() => document.querySelector('[data-node=memory-progress]').textContent.startsWith('1 /'));
     assert.equal((await snapshot()).phase, 'playing');
-    await page.locator('.ed-memory-toast [data-action=read-memory]').click();
+    await readMemory.press('Enter');
     assert.equal((await snapshot()).phase, 'paused');
     assert.equal(await page.locator('[data-memory-title]').textContent(), 'The Last Hearth');
     const paused = (await snapshot()).time;

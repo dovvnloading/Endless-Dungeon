@@ -20,6 +20,7 @@ const expectedFaults = [];
 let browser;
 let page;
 let fatalRecovery;
+let fatalTimings;
 let failureDiagnostics;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
@@ -279,8 +280,10 @@ try {
   const midRunFailureContext = await makeContext();
   await midRunFailureContext.addInitScript(({ key, value }) => {
     if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    window.__releaseFaultTimings = {};
     const recordTeardown = operation => {
       if (!window.__releaseFaultThrown || window.__releaseTeardown) return;
+      window.__releaseFaultTimings.teardownStartedAt = performance.now();
       const recovery = document.querySelector('.fatal-message');
       const button = recovery?.querySelector('button');
       const bounds = recovery?.getBoundingClientRect();
@@ -317,6 +320,7 @@ try {
     WebGL2RenderingContext.prototype.drawElements = function (...args) {
       if (window.__releaseForceFault) {
         window.__releaseFaultThrown = true;
+        window.__releaseFaultTimings.thrownAt = performance.now();
         throw new Error('Deliberate release-test mid-run render fault');
       }
       return original.apply(this, args);
@@ -327,11 +331,24 @@ try {
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(time => window.__ENDLESS_DUNGEON__.snapshot().time > time + 0.15, payload.time);
   const goodCheckpoint = await stored();
-  await page.evaluate(() => { window.__releaseForceFault = true; });
-  await page.getByText(/The game could not continue drawing the scene/).waitFor();
+  // Frame delivery and recovery visibility are separate gates. A busy software
+  // GPU can delay the next draw after the fault is armed; do not spend the
+  // recovery locator's deadline waiting for that draw to occur.
+  await Promise.all([
+    page.waitForEvent('console', {
+      predicate: message => message.type() === 'error' && /Game frame failed:.*Deliberate release-test mid-run render fault/s.test(message.text()),
+      timeout: 45_000,
+    }),
+    page.evaluate(() => {
+      window.__releaseFaultTimings.requestedAt = performance.now();
+      window.__releaseForceFault = true;
+    }),
+  ]);
+  await page.getByText(/The game could not continue drawing the scene/).waitFor({ timeout: 30_000 });
   assert.equal(await stored(), goodCheckpoint);
   await page.locator('#world-canvas').waitFor({ state: 'detached', timeout: 30_000 });
   fatalRecovery = await page.evaluate(() => window.__releaseTeardown);
+  fatalTimings = await page.evaluate(() => ({ ...window.__releaseFaultTimings, recoveryVerifiedAt: performance.now() }));
   assert.deepEqual(fatalRecovery, { operation: 'loseContext', recoveryVisible: true, recoveryFocused: true }, 'Fatal GPU teardown must begin with context release after the recovery screen is visible and focused.');
   record('fatal recovery is visible and focused before native GPU teardown, which removes the failed canvas');
   // Same cold-document allowance as navigateDocument; retain the real user
@@ -350,7 +367,7 @@ try {
   await midRunFailureContext.close();
 
   assert.deepEqual(errors, [], `Unexpected runtime errors: ${errors.join('\n')}`);
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, fatalRecovery, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, fatalRecovery, fatalTimings, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
 } catch (error) {
   // Preserve partial teardown evidence even when disposal never reaches the
   // canvas-removal assertion. A blocked page must not delay failure reporting.
@@ -371,6 +388,7 @@ try {
           try { gameState = window.__ENDLESS_DUNGEON__?.snapshot(); } catch (error) { snapshotError = String(error); }
           return {
             nativeTeardown: window.__releaseTeardown ?? null,
+            faultTimings: { ...window.__releaseFaultTimings, observedAt: performance.now() },
             faultThrown: Boolean(window.__releaseFaultThrown),
             canvasConnected: Boolean(canvas?.isConnected),
             recoveryVisible: Boolean(bounds?.width && bounds?.height),
@@ -389,7 +407,7 @@ try {
     }
   }
   if (page && !page.isClosed()) await page.screenshot({ path: new URL('release-failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, failureDiagnostics, failure: String(error), serverOutput }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, fatalTimings, failureDiagnostics, failure: String(error), serverOutput }, null, 2));
   throw error;
 } finally {
   await browser?.close();
