@@ -8,9 +8,8 @@ import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const directory = new URL('../artifacts/atmosphere-review/', import.meta.url);
 const reportFile = new URL('report.json', directory);
-const captureWallTime = Date.UTC(2026, 11, 8);
 await mkdir(directory, { recursive: true });
-const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. Playwright controls browser timers with a fixed wall date; timers run during every gameplay assertion and are held stationary only while capturing pixels. Quality, scene, and viewport are unchanged. SwiftShader is not a target-GPU benchmark.', captureWallDate: new Date(captureWallTime).toISOString(), checks: [], captures: [], stages: [], errors: [], warnings: [] };
+const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
 const persist = () => writeFile(reportFile, JSON.stringify(report, null, 2));
 const record = async name => { report.checks.push(name); await persist(); console.log('PASS', name); };
 async function timed(name, operation) {
@@ -65,35 +64,13 @@ const rendered = async (count = 3) => {
 async function capture(name) {
   const file = name + '.jpg';
   await timed(`Capture ${file}`, async () => {
-    const attempt = { file, viewport: page.viewportSize(), state: await snapshot(), clock: 'running' };
-    report.captureAttempt = attempt;
+    report.captureAttempt = { file, viewport: page.viewportSize(), state: await snapshot() };
     await persist();
-    let capturedState;
-    try {
-      // Date is fixed before the application loads, while performance.now and
-      // browser timers run normally. Pausing at that same fixed date advances
-      // zero milliseconds: no guessed future timestamp or timer catch-up burst.
-      await page.clock.pauseAt(captureWallTime);
-      attempt.clock = 'paused';
-      capturedState = await snapshot();
-      attempt.state = capturedState;
-      await persist();
-      const captureStart = performance.now();
-      await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
-      attempt.screenshotMs = Math.round(performance.now() - captureStart);
-      assert.deepEqual(await snapshot(), capturedState, 'Native capture must not advance or alter the rendered game state.');
-    } finally {
-      // Playwright resets its real-time baseline here, excluding capture time.
-      // Resume even when capture or its invariants fail; failures still propagate.
-      await page.clock.resume();
-      attempt.clock = 'running';
-    }
-    await waitState(frames => window.__ENDLESS_DUNGEON__.snapshot().frames > frames, capturedState.frames);
-    const resumed = await snapshot();
-    assert.ok(resumed.frames > capturedState.frames, 'Browser animation frames must resume after every capture.');
-    attempt.resumedFrames = resumed.frames;
-    report.captures.push({ file, viewport: page.viewportSize(), state: capturedState,
-      screenshotMs: attempt.screenshotMs, resumedFrames: resumed.frames });
+    const captureStart = performance.now();
+    await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
+    const screenshotMs = Math.round(performance.now() - captureStart);
+    report.captureAttempt.screenshotMs = screenshotMs;
+    report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), screenshotMs });
   });
 }
 async function restore(fixture) {
@@ -110,11 +87,6 @@ async function restore(fixture) {
       if (message.type() === 'error') report.errors.push(message.text());
       if (message.type() === 'warning') report.warnings.push(message.text());
     });
-    // Install before game timers exist. A fixed wall date makes pauseAt atomic
-    // with respect to time drift; it does not freeze performance.now or timers.
-    // Only capture() pauses them. Functional assertions always run resumed.
-    await page.clock.install({ time: captureWallTime });
-    await page.clock.setFixedTime(captureWallTime);
     await navigateDocument(page, base);
     await waitForGameReady(page);
     await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();

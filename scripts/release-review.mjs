@@ -20,6 +20,7 @@ const expectedFaults = [];
 let browser;
 let page;
 let fatalRecovery;
+let failureDiagnostics;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
@@ -330,8 +331,44 @@ try {
   assert.deepEqual(errors, [], `Unexpected runtime errors: ${errors.join('\n')}`);
   await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, fatalRecovery, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
 } catch (error) {
+  // Preserve partial teardown evidence even when disposal never reaches the
+  // canvas-removal assertion. A blocked page must not delay failure reporting.
+  if (page && !page.isClosed()) {
+    let diagnosticsTimer;
+    try {
+      failureDiagnostics = await Promise.race([
+        page.evaluate(() => {
+          const canvas = document.querySelector('#world-canvas');
+          const recovery = document.querySelector('.fatal-message');
+          const button = recovery?.querySelector('button');
+          const bounds = recovery?.getBoundingClientRect();
+          let contextLost = null;
+          let contextError;
+          let gameState;
+          let snapshotError;
+          try { contextLost = canvas?.getContext('webgl2')?.isContextLost() ?? null; } catch (error) { contextError = String(error); }
+          try { gameState = window.__ENDLESS_DUNGEON__?.snapshot(); } catch (error) { snapshotError = String(error); }
+          return {
+            nativeTeardown: window.__releaseTeardown ?? null,
+            faultThrown: Boolean(window.__releaseFaultThrown),
+            canvasConnected: Boolean(canvas?.isConnected),
+            recoveryVisible: Boolean(bounds?.width && bounds?.height),
+            recoveryFocused: Boolean(button && button === document.activeElement),
+            activeElement: { tag: document.activeElement?.tagName, id: document.activeElement?.id },
+            documentHidden: document.hidden,
+            contextLost, contextError, gameState, snapshotError,
+          };
+        }),
+        new Promise((_, reject) => { diagnosticsTimer = setTimeout(() => reject(new Error('Failure diagnostics exceeded 2000ms.')), 2_000); }),
+      ]);
+    } catch (diagnosticError) {
+      failureDiagnostics = { failure: String(diagnosticError) };
+    } finally {
+      clearTimeout(diagnosticsTimer);
+    }
+  }
   if (page && !page.isClosed()) await page.screenshot({ path: new URL('release-failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, failure: String(error), serverOutput }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, failureDiagnostics, failure: String(error), serverOutput }, null, 2));
   throw error;
 } finally {
   await browser?.close();

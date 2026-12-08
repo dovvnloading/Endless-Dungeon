@@ -57,6 +57,7 @@ async function boot(): Promise<void> {
   let saveWarningShown = false;
   let userStarted = false;
   let raf = 0;
+  let fatalCleanupTimer: ReturnType<typeof setTimeout> | undefined;
   let frameCount = 0;
   let lastFrame = performance.now();
   let uiElapsed = 0;
@@ -220,15 +221,14 @@ async function boot(): Promise<void> {
       input.clear(); engine.pause(); audio.setActive(false);
       console.error('Game frame failed:', error);
       showFailure('The game could not continue drawing the scene. Reload to return to your last saved checkpoint. If this happens again, try a current desktop browser with hardware acceleration enabled.');
-      // Give the recovery screen a paint opportunity before releasing a failed
-      // GPU scene. Losing its context first avoids deleting resources against
-      // a busy context; the checkpoint guard above remains active throughout.
-      raf = requestAnimationFrame(() => {
-        setTimeout(() => {
-          try { renderer.renderer.forceContextLoss(); } catch (cleanupError) { console.warn('Graphics context release after frame failure:', cleanupError); }
-          try { renderer.dispose(); } catch (cleanupError) { console.warn('Graphics cleanup after frame failure:', cleanupError); }
-        }, 0);
-      });
+      // Yield the current frame with recovery ready. A separate task does not
+      // depend on another animation frame from the failed graphics pipeline.
+      // Lose the context before deleting its resources; saving stays disabled.
+      fatalCleanupTimer = setTimeout(() => {
+        fatalCleanupTimer = undefined;
+        try { renderer.renderer.forceContextLoss(); } catch (cleanupError) { console.warn('Graphics context release after frame failure:', cleanupError); }
+        try { renderer.dispose(); } catch (cleanupError) { console.warn('Graphics cleanup after frame failure:', cleanupError); }
+      }, 0);
     }
   };
 
@@ -241,6 +241,7 @@ async function boot(): Promise<void> {
   });
   if (import.meta.env.DEV) Object.defineProperty(window, '__ED_DEV__', { value: { engine, renderer }, configurable: true });
   if (import.meta.hot) import.meta.hot.dispose(() => {
+    if (fatalCleanupTimer !== undefined) clearTimeout(fatalCleanupTimer);
     cancelAnimationFrame(raf); input.dispose(); ui.destroy(); renderer.dispose(); audio.dispose();
     document.removeEventListener('visibilitychange', visibility); window.removeEventListener('pagehide', save);
     delete (window as unknown as Record<string, unknown>).__ENDLESS_DUNGEON__;
