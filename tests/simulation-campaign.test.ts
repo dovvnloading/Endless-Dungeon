@@ -30,7 +30,11 @@ function itemScore(item: Item | null): number {
  * ED_EXPORT_CAMPAIGN_FIXTURES=1 node --import tsx --test tests/simulation-campaign.test.ts
  */
 test('an ordinary-action agent completes and saves the full seven-chapter campaign', { timeout: 60_000 }, context => {
-  const game = new GameEngine(84021);
+  // Keep the canonical route stable while allowing QA to replay different loot
+  // and encounter seeds without editing the test or weakening its assertions.
+  const seed = Number(process.env.ED_CAMPAIGN_SEED ?? 84021);
+  assert.ok(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff, 'Campaign seed must be a uint32');
+  const game = new GameEngine(seed);
   game.startNew();
   const fixtures: CampaignFixtures | null = process.env.ED_EXPORT_CAMPAIGN_FIXTURES === '1'
     ? { chapters: [], openingCache: null, firstBoss: null, relicProcs: {} } : null;
@@ -157,7 +161,7 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
   const restored = new GameEngine(1);
   assert.equal(restored.loadSave(game.serialize()), true);
   assert.equal(restored.state.phase, 'victory');
-  context.diagnostic(`Ordinary-action campaign trace: ${JSON.stringify(chapters)}`);
+  context.diagnostic(`Ordinary-action campaign trace (seed ${seed}): ${JSON.stringify(chapters)}`);
 
   // Export is opt-in, observes the successful regression, and never alters its inputs or state.
   if (fixtures) {
@@ -175,7 +179,7 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
       };
     });
     const trace = {
-      chapters, stats: game.state.stats, memories: game.state.discovery.memoryIds.length,
+      seed, chapters, stats: game.state.stats, memories: game.state.discovery.memoryIds.length,
       caches: game.state.discovery.cacheIds.length, relicProcs: fixtures.relicProcs,
       finalLevel: game.state.player.level, seconds: game.state.time, validations,
     };
