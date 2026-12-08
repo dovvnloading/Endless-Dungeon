@@ -14,16 +14,16 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHAPTERS, RARITY_COLORS } from '../game/content';
-import type { AreaEffect, Enemy, GameEvent, GameState, LootDrop, Player, Vec2, WorldLayout } from '../game/types';
+import type { Enemy, GameEvent, GameState, LootDrop, Player, Vec2, WorldLayout } from '../game/types';
 import { ActorFactory, type ActorVisual } from './actors';
 import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
+import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
 export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean; cameraShake: number; cameraZoom: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; maxLife: number; size: number; color: Color }
-interface EffectVisual { group: Group; material: MeshBasicMaterial; fillMaterial: MeshBasicMaterial; fill: Mesh; ownedGeometry: BufferGeometry[] }
 
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.002 } },
@@ -81,8 +81,7 @@ export class DungeonRenderer {
   private particleCursor = 0;
   private readonly transform = new Object3D();
   private readonly projectileGeometry = new SphereGeometry(0.14, 6, 4);
-  private readonly ringGeometry = new RingGeometry(0.94, 1, 64);
-  private readonly discGeometry = new RingGeometry(0, 1, 64);
+  private readonly effectFactory = new CombatEffectFactory();
   private readonly lootGeometry = new BoxGeometry(0.27, 0.17, 0.2);
   private readonly beamGeometry = new PlaneGeometry(0.1, 2.5);
   private readonly environmentTarget;
@@ -175,6 +174,7 @@ export class DungeonRenderer {
 
   setSettings(settings: RenderSettings): void {
     const resizeRequired = this.width === 1 || this.height === 1 || settings.quality !== this.settings.quality;
+    if (this.currentPhase === 'paused' && settings.cameraZoom !== this.settings.cameraZoom) this.framing = settings.cameraZoom;
     this.settings = { ...settings };
     const quality = settings.quality;
     this.ssao.enabled = quality === 'high';
@@ -245,15 +245,18 @@ export class DungeonRenderer {
 
   render(state: GameState, dt: number): void {
     if (this.worldReference !== state.world) this.loadWorld(state);
+    // Pause the entire presentation clock, not only the simulation/atmosphere.
+    // This preserves frozen windups, particles, corpses, water, and light phases.
+    if (state.phase === 'paused') dt = 0;
     this.totalTime += dt;
     const motion = !this.settings.reducedMotion;
     const menu = state.phase === 'menu';
-    const changedPhase = this.currentPhase !== state.phase;
+    const titleTransition = this.currentPhase !== state.phase && (this.currentPhase === '' || this.currentPhase === 'menu' || menu);
     this.currentPhase = state.phase;
     const desired = menu ? this.desiredTarget.set(state.world.spawn.x - 1, 0.5, state.world.spawn.z - 11) : this.desiredTarget.set(state.player.x, 0.4, state.player.z - 0.8);
-    // Start every phase at its intended composition; easing into the title from
-    // the player's location can sweep the camera behind foreground masonry.
-    if (changedPhase) this.target.copy(desired);
+    // Compose title transitions immediately, while pausing preserves the exact
+    // camera position instead of snapping an unfinished follow movement.
+    if (titleTransition) this.target.copy(desired);
     else this.target.lerp(desired, 1 - Math.exp(-dt * (menu ? 1.3 : 7)));
     const orbit = menu && motion ? Math.sin(this.totalTime * 0.055) * 2 : 0;
     this.framing = motion ? this.framing + (this.settings.cameraZoom - this.framing) * (1 - Math.exp(-dt * 8)) : this.settings.cameraZoom;
@@ -320,58 +323,19 @@ export class DungeonRenderer {
     }
   }
 
-  private makeEffect(effect: AreaEffect): EffectVisual {
-    const group = new Group();
-    const material = new MeshBasicMaterial({ color: effect.color, transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide, toneMapped: false });
-    const fillMaterial = new MeshBasicMaterial({ color: effect.color, transparent: true, opacity: 0.06, depthWrite: false, side: DoubleSide });
-    const isArc = effect.arc > 0 && effect.arc < Math.PI * 1.98;
-    const inner = Math.max(0, Math.min(0.93, effect.innerRadius / Math.max(0.001, effect.radius)));
-    const ownedGeometry: BufferGeometry[] = [];
-    const outlineGeometry = isArc ? new RingGeometry(0.91, 1, 40, 1, -Math.PI / 2 - effect.arc / 2, effect.arc) : this.ringGeometry;
-    const fillGeometry = isArc ? new RingGeometry(inner, 1, 40, 1, -Math.PI / 2 - effect.arc / 2, effect.arc) : inner > 0 ? new RingGeometry(inner, 1, 64) : this.discGeometry;
-    if (isArc) ownedGeometry.push(outlineGeometry, fillGeometry);
-    else if (inner > 0) ownedGeometry.push(fillGeometry);
-    const outline = new Mesh(outlineGeometry, material);
-    const fill = new Mesh(fillGeometry, fillMaterial);
-    outline.rotation.x = fill.rotation.x = -Math.PI / 2;
-    fill.position.y = -0.003;
-    group.add(outline, fill);
-    if (inner > 0) {
-      const boundaryGeometry = new RingGeometry(Math.max(0, inner - 0.014), inner + 0.014, 64, 1, isArc ? -Math.PI / 2 - effect.arc / 2 : 0, isArc ? effect.arc : Math.PI * 2);
-      const boundary = new Mesh(boundaryGeometry, material);
-      boundary.rotation.x = -Math.PI / 2;
-      group.add(boundary);
-      ownedGeometry.push(boundaryGeometry);
-    }
-    this.scene.add(group);
-    return { group, material, fillMaterial, fill, ownedGeometry };
-  }
-
   private syncEffects(state: GameState): void {
     const active = new Set<number>();
     for (const effect of state.effects) {
       active.add(effect.id);
       let visual = this.effects.get(effect.id);
-      if (!visual) { visual = this.makeEffect(effect); this.effects.set(effect.id, visual); }
-      visual.group.position.set(effect.x, 0.06, effect.z);
-      visual.group.rotation.y = effect.angle;
-      const lifetime = Math.max(0, effect.remaining / Math.max(0.01, effect.duration));
-      const warning = effect.kind === 'telegraph' || effect.kind === 'hazard';
-      const scale = warning ? effect.radius : effect.radius * (0.5 + (1 - lifetime) * 0.5);
-      visual.group.scale.setScalar(scale);
-      visual.material.opacity = warning ? 0.75 : lifetime * 0.9;
-      visual.fillMaterial.opacity = warning ? effect.delay > 0 ? 0.08 + (1 - lifetime) * 0.12 : 0.23 : lifetime * 0.11;
-      if (effect.kind === 'shockwave') visual.fillMaterial.opacity = 0.015;
-      if (effect.kind === 'slash') { visual.material.opacity = lifetime * 0.75; visual.fillMaterial.opacity = lifetime * 0.14; }
+      if (!visual) { visual = this.effectFactory.create(effect); this.effects.set(effect.id, visual); this.scene.add(visual.group); }
+      this.effectFactory.update(visual, effect);
     }
     for (const [id, visual] of this.effects) if (!active.has(id)) { this.disposeEffect(visual); this.effects.delete(id); }
   }
 
   private disposeEffect(visual: EffectVisual): void {
-    this.scene.remove(visual.group);
-    visual.ownedGeometry.forEach(geometry => geometry.dispose());
-    visual.material.dispose();
-    visual.fillMaterial.dispose();
+    this.effectFactory.disposeVisual(visual);
   }
 
   private syncProjectiles(state: GameState): void {
@@ -387,7 +351,7 @@ export class DungeonRenderer {
       mesh.position.set(projectile.x, 0.95, projectile.z);
       mesh.scale.set(1, 1, projectile.hostile ? 1.8 : 3.5);
       mesh.rotation.y = Math.atan2(projectile.vx, projectile.vz);
-      if (!this.settings.reducedMotion && hash3(projectile.id, Math.floor(this.totalTime * 60), 3) > 0.5) this.emit(projectile.x, 0.95, projectile.z, 1, projectile.color, 0.3);
+      if (state.phase === 'playing' && !this.settings.reducedMotion && hash3(projectile.id, Math.floor(this.totalTime * 60), 3) > 0.5) this.emit(projectile.x, 0.95, projectile.z, 1, projectile.color, 0.3);
     }
     for (const [id, mesh] of this.projectiles) if (!active.has(id)) {
       this.scene.remove(mesh);
@@ -576,8 +540,11 @@ export class DungeonRenderer {
     this.projectiles.forEach(mesh => (mesh.material as Material).dispose());
     this.loot.forEach(group => this.disposeLoot(group));
     this.starterAssets.dispose();
-    for (const geometry of [this.projectileGeometry, this.ringGeometry, this.discGeometry, this.lootGeometry, this.beamGeometry, this.dust.geometry, this.particleMesh.geometry, this.cursor.geometry]) geometry.dispose();
+    for (const geometry of [this.projectileGeometry, this.lootGeometry, this.beamGeometry, this.dust.geometry, this.particleMesh.geometry, this.cursor.geometry]) geometry.dispose();
     for (const object of [this.dust, this.particleMesh, this.cursor]) (object.material as Material).dispose();
+    this.effectFactory.dispose();
+    this.particleMesh.dispose();
+    this.sunlight.shadow.dispose();
     this.environmentTarget.dispose();
     this.ssao.dispose(); this.bloom.dispose(); this.grade.dispose(); this.output.dispose();
     this.composer.dispose();

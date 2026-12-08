@@ -7,6 +7,22 @@ const SIZE = 256;
 const TAU = Math.PI * 2;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
+/** Canvas rows run downwards, opposite the texture's positive V direction. */
+export function heightNormals(heights: Float32Array, size: number, strength: number): Uint8ClampedArray {
+  if (!Number.isInteger(size) || size < 2 || heights.length !== size * size || !Number.isFinite(strength) || strength < 0)
+    throw new Error('Normal-map height data must be square with a finite, non-negative strength.');
+  const normal = new Uint8ClampedArray(size * size * 4);
+  const at = (x: number, y: number) => heights[((y + size) % size) * size + (x + size) % size];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const nx = (at(x - 1, y) - at(x + 1, y)) * strength;
+    const ny = (at(x, y + 1) - at(x, y - 1)) * strength;
+    const length = Math.sqrt(nx * nx + ny * ny + 1), i = (y * size + x) * 4;
+    normal[i] = (nx / length * 0.5 + 0.5) * 255; normal[i + 1] = (ny / length * 0.5 + 0.5) * 255;
+    normal[i + 2] = (1 / length * 0.5 + 0.5) * 255; normal[i + 3] = 255;
+  }
+  return normal;
+}
+
 /** Periodic noise keeps generated material maps seamless at the UV boundary. */
 function noise(x: number, y: number, frequency: number, seed: number): number {
   const gx = x * frequency, gy = y * frequency, ix = Math.floor(gx), iy = Math.floor(gy);
@@ -30,7 +46,7 @@ function texture(bytes: Uint8ClampedArray, color = false): CanvasTexture {
 /** Original, coordinated albedo, tangent normal, and roughness for physical wear. */
 export function createSurfaceMaps(family: SurfaceFamily): SurfaceMaps {
   const heights = new Float32Array(SIZE * SIZE);
-  const albedo = new Uint8ClampedArray(SIZE * SIZE * 4), roughness = new Uint8ClampedArray(SIZE * SIZE * 4), normal = new Uint8ClampedArray(SIZE * SIZE * 4);
+  const albedo = new Uint8ClampedArray(SIZE * SIZE * 4), roughness = new Uint8ClampedArray(SIZE * SIZE * 4);
   for (let py = 0; py < SIZE; py++) for (let px = 0; px < SIZE; px++) {
     const x = px / SIZE, y = py / SIZE;
     const broad = noise(x, y, 4, 19), middle = noise(x, y, 16, 43), fine = noise(x, y, 64, 71), pore = hash3(px, py, 113);
@@ -61,14 +77,8 @@ export function createSurfaceMaps(family: SurfaceFamily): SurfaceMaps {
     albedo[offset] = value + warm; albedo[offset + 1] = value; albedo[offset + 2] = value - warm; albedo[offset + 3] = 255;
     roughness[offset] = roughness[offset + 1] = roughness[offset + 2] = Math.round(clamp(surfaceRoughness) * 255); roughness[offset + 3] = 255;
   }
-  const at = (x: number, y: number) => heights[((y + SIZE) % SIZE) * SIZE + (x + SIZE) % SIZE];
   const strength = family === 'stone' ? 4 : family === 'wood' ? 3 : 2.5;
-  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-    const nx = (at(x - 1, y) - at(x + 1, y)) * strength, ny = (at(x, y - 1) - at(x, y + 1)) * strength;
-    const length = Math.sqrt(nx * nx + ny * ny + 1), i = (y * SIZE + x) * 4;
-    normal[i] = (nx / length * 0.5 + 0.5) * 255; normal[i + 1] = (ny / length * 0.5 + 0.5) * 255;
-    normal[i + 2] = (1 / length * 0.5 + 0.5) * 255; normal[i + 3] = 255;
-  }
+  const normal = heightNormals(heights, SIZE, strength);
   const maps = { albedo: texture(albedo, true), normal: texture(normal), roughness: texture(roughness) };
   return { ...maps, dispose: () => Object.values(maps).forEach(map => map.dispose()) };
 }

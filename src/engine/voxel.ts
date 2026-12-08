@@ -94,7 +94,14 @@ export function meshVoxels(volume: VoxelVolume): BufferGeometry {
         const ao = sideU && sideV ? 0 : 3 - sideU - sideV - corner;
         const brightness = shade * (0.66 + ao * 0.113);
         colors.push(brightness, brightness, brightness);
-        uv.push((su + 1) / 2, (sv + 1) / 2);
+        // Project local metres onto the face tangent basis. Resetting UVs to
+        // 0..1 on every tiny cell repeats a whole stone/metal map per voxel,
+        // creating seams and changing grain size when the voxel resolution changes.
+        const vertex = positions.length - 3;
+        uv.push(
+          positions[vertex] * u[0] + positions[vertex + 1] * u[1] + positions[vertex + 2] * u[2],
+          positions[vertex] * v[0] + positions[vertex + 1] * v[1] + positions[vertex + 2] * v[2],
+        );
       }
       indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
