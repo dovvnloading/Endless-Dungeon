@@ -133,8 +133,8 @@ try {
   await waitForGameReady(page);
   assert.equal((await snapshot()).phase, 'menu');
   await page.getByRole('heading', { name: 'The Hollow Crown', exact: true, level: 1 }).waitFor();
-  assert.match(await page.locator('.ed-build-label').textContent(), /0\.3/);
-  record('Production application initializes with the expected version and real read-only diagnostics');
+  assert.equal(await page.locator('.ed-build-label').textContent(), 'Single player · Keyboard & mouse');
+  record('Production application initializes with its expected title, supported controls, and real read-only diagnostics');
   if (!targeted) {
     await capture('title-high');
     record('Fresh High title initializes at 1440×900 with production-pass identity');
