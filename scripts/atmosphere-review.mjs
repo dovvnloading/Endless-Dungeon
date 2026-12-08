@@ -3,13 +3,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './browser-launch.mjs';
+import { captureCompositorFrame } from './browser-frame-capture.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const directory = new URL('../artifacts/atmosphere-review/', import.meta.url);
 const reportFile = new URL('report.json', directory);
 await mkdir(directory, { recursive: true });
-const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
+const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and fresh native Chromium compositor frames. Captures retain ordinary browser timing, the full 1280x720 viewport and JPEG quality 86. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
 const persist = () => writeFile(reportFile, JSON.stringify(report, null, 2));
 const record = async name => { report.checks.push(name); await persist(); console.log('PASS', name); };
 async function timed(name, operation) {
@@ -66,11 +67,17 @@ async function capture(name) {
   await timed(`Capture ${file}`, async () => {
     report.captureAttempt = { file, viewport: page.viewportSize(), state: await snapshot() };
     await persist();
-    const captureStart = performance.now();
-    await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
-    const screenshotMs = Math.round(performance.now() - captureStart);
-    report.captureAttempt.screenshotMs = screenshotMs;
-    report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), screenshotMs });
+    let frame;
+    try {
+      frame = await captureCompositorFrame(page, { width: 1280, height: 720, quality: 86, timeout: 90_000 });
+    } catch (error) {
+      report.captureAttempt.diagnostics = error.captureDiagnostics;
+      throw error;
+    }
+    const { bytes, ...captureDetails } = frame;
+    await writeFile(new URL(file, directory), bytes);
+    report.captureAttempt.capture = captureDetails;
+    report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), capture: captureDetails });
   });
 }
 async function restore(fixture) {
