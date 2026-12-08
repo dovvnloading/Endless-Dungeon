@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchBrowser } from './browser-launch.mjs';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 // Serve only the distributable at a project subdirectory. Unlike Vite preview,
@@ -194,7 +194,7 @@ try {
   assert.equal((await snapshot()).chapter, first.chapter);
   record('pause, save, a direct project-path reload, and continue restore a playable checkpoint');
 
-  await page.screenshot({ path: new URL('pages-gameplay.png', evidence).pathname, timeout: 90_000 });
+  await page.screenshot({ path: new URL('pages-gameplay.png', evidence).pathname, timeout: screenshotTimeout });
   assert.deepEqual(errors, [], `Runtime or resource errors: ${errors.join('\n')}`);
   record('no page exceptions, missing resources, or WebGL shader errors');
   await writeFile(new URL('pages-report.json', evidence), JSON.stringify({

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { launchBrowser } from './browser-launch.mjs';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const base = 'http://127.0.0.1:4177';
@@ -128,7 +128,7 @@ try {
   await upload(exported, 'my-descent.json');
   await page.locator('.ed-save-preview').waitFor();
   assert.equal(await stored(), null);
-  await page.screenshot({ path: new URL('release-save-preview.jpg', evidence).pathname, type: 'jpeg', quality: 86, timeout: 90_000 });
+  await page.screenshot({ path: new URL('release-save-preview.jpg', evidence).pathname, type: 'jpeg', quality: 86, timeout: screenshotTimeout });
   await page.getByRole('button', { name: 'Import & continue', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   const imported = JSON.parse(await stored());

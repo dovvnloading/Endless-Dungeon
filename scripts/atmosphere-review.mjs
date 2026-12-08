@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { launchBrowser } from './browser-launch.mjs';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const directory = new URL('../artifacts/atmosphere-review/', import.meta.url);
 const reportFile = new URL('report.json', directory);
 await mkdir(directory, { recursive: true });
-const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
+const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', screenshotTimeoutMs: screenshotTimeout, checks: [], captures: [], stages: [], errors: [], warnings: [] };
 const persist = () => writeFile(reportFile, JSON.stringify(report, null, 2));
 const record = async name => { report.checks.push(name); await persist(); console.log('PASS', name); };
 async function timed(name, operation) {
@@ -107,7 +107,7 @@ async function capture(name) {
     report.captureAttempt = { file, viewport: page.viewportSize(), state: await snapshot() };
     await persist();
     const captureStart = performance.now();
-    await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
+    await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: screenshotTimeout });
     const screenshotMs = Math.round(performance.now() - captureStart);
     report.captureAttempt.screenshotMs = screenshotMs;
     report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), screenshotMs });

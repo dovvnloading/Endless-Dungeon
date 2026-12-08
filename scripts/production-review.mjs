@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { launchBrowser } from './browser-launch.mjs';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 import { assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
@@ -48,7 +48,7 @@ const storedSave = () => page.evaluate(key => JSON.parse(localStorage.getItem(ke
 const rendered = async (count = 3) => { const before = await snapshot(); await waitState(target => window.__ENDLESS_DUNGEON__.snapshot().frames >= target, before.frames + count); };
 const capture = async name => {
   const file = `${name}.jpg`;
-  await page.screenshot({ path: `${output}/${file}`, type: 'jpeg', quality: 86, timeout: 90_000 });
+  await page.screenshot({ path: `${output}/${file}`, type: 'jpeg', quality: 86, timeout: screenshotTimeout });
   report.captures.push({ file, viewport: page.viewportSize(), settings: await settings(), state: await snapshot() });
   checkpointReport();
   console.log(`CAPTURE ${file}`);
