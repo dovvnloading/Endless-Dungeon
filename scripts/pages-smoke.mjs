@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 // Serve only the distributable at a project subdirectory. Unlike Vite preview,
@@ -115,11 +115,7 @@ try {
   assert.match(await noticeResponse.text(), /Three\.js/i);
   record('built HTML, script and stylesheet references, CSS font files, favicon, and notices return correct static resources');
 
-  browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'],
-  });
+  browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   await context.addInitScript(() => {
     if (localStorage.getItem('endless-dungeon:settings:v1') === null) {

@@ -2,16 +2,37 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const directory = new URL('../artifacts/atmosphere-review/', import.meta.url);
 const reportFile = new URL('report.json', directory);
 await mkdir(directory, { recursive: true });
-const report = { passed: false, method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], errors: [], warnings: [] };
+const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
 const persist = () => writeFile(reportFile, JSON.stringify(report, null, 2));
 const record = async name => { report.checks.push(name); await persist(); console.log('PASS', name); };
+async function timed(name, operation) {
+  const start = performance.now();
+  const stage = { name, startedAt: new Date().toISOString(), status: 'running' };
+  report.stages.push(stage);
+  report.activeStage = name;
+  await persist();
+  console.log('START', name);
+  try {
+    const result = await operation();
+    stage.status = 'passed';
+    return result;
+  } catch (error) {
+    stage.status = 'failed';
+    stage.failure = String(error);
+    throw error;
+  } finally {
+    stage.elapsedMs = Math.round(performance.now() - start);
+    await persist();
+    console.log(stage.status === 'passed' ? 'DONE' : 'FAIL', name, `${stage.elapsedMs}ms`);
+  }
+}
 await persist();
 const generated = spawnSync(process.execPath, ['--import', 'tsx', '--test', 'tests/simulation-campaign.test.ts'], {
   cwd: repo, env: { ...process.env, ED_EXPORT_CAMPAIGN_FIXTURES: '1' }, stdio: 'inherit',
@@ -28,7 +49,13 @@ let browser;
 let context;
 let page;
 
-const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+const snapshot = async () => {
+  const state = await page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
+  // Keep the last successful read in the report. A stalled graphics process
+  // should not require another potentially blocked evaluate to explain failure.
+  report.lastSnapshot = state;
+  return state;
+};
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
 const rendered = async (count = 3) => {
   const before = await snapshot();
@@ -36,31 +63,36 @@ const rendered = async (count = 3) => {
 };
 async function capture(name) {
   const file = name + '.jpg';
-  await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
-  report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot() });
-  await persist();
+  await timed(`Capture ${file}`, async () => {
+    report.captureAttempt = { file, viewport: page.viewportSize(), state: await snapshot() };
+    await persist();
+    await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
+    report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot() });
+  });
 }
 async function restore(fixture) {
-  if (context) await context.close();
-  context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-  await context.addInitScript(save => {
-    localStorage.setItem('endless-dungeon:checkpoint:v1', save);
-    localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'high', volume: 0, reducedMotion: false, cameraShake: 0, cameraZoom: 1 }));
-  }, fixture.save);
-  page = await context.newPage();
-  page.on('pageerror', error => report.errors.push(error.message));
-  page.on('console', message => {
-    if (message.type() === 'error') report.errors.push(message.text());
-    if (message.type() === 'warning') report.warnings.push(message.text());
+  return timed(`Restore Chapter ${fixture.chapter}`, async () => {
+    if (context) await context.close();
+    context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    await context.addInitScript(save => {
+      localStorage.setItem('endless-dungeon:checkpoint:v1', save);
+      localStorage.setItem('endless-dungeon:settings:v1', JSON.stringify({ quality: 'high', volume: 0, reducedMotion: false, cameraShake: 0, cameraZoom: 1 }));
+    }, fixture.save);
+    page = await context.newPage();
+    page.on('pageerror', error => report.errors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') report.errors.push(message.text());
+      if (message.type() === 'warning') report.warnings.push(message.text());
+    });
+    await navigateDocument(page, base);
+    await waitForGameReady(page);
+    await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+    await waitState(chapter => {
+      const state = window.__ENDLESS_DUNGEON__.snapshot();
+      return state.phase === 'playing' && state.chapter === chapter;
+    }, fixture.chapter - 1);
+    await rendered();
   });
-  await navigateDocument(page, base);
-  await waitForGameReady(page);
-  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
-  await waitState(chapter => {
-    const state = window.__ENDLESS_DUNGEON__.snapshot();
-    return state.phase === 'playing' && state.chapter === chapter;
-  }, fixture.chapter - 1);
-  await rendered();
 }
 function assertLayers(state, limit) {
   assert.ok(state.atmosphere, 'Opening world must contain actual FX batches.');
@@ -85,8 +117,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(ready, 'Production preview must start.');
-  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined, headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'] });
+  browser = await launchBrowser();
   report.browser = browser.version();
   await restore(chapters[0]);
   const high = await snapshot();
@@ -136,9 +167,13 @@ try {
 } catch (error) {
   report.failure = String(error);
   report.serverOutput = serverOutput;
-  if (page && !page.isClosed()) await page.screenshot({ path: fileURLToPath(new URL('failure.png', directory)), timeout: 15_000 }).catch(() => {});
+  // A second capture cannot help diagnose a graphics process already stalled
+  // while capturing. Preserve its attempted scene and last read instead.
+  const captureFailed = report.stages.at(-1)?.status === 'failed' && report.activeStage?.startsWith('Capture ');
+  if (!captureFailed && page && !page.isClosed()) await page.screenshot({ path: fileURLToPath(new URL('failure.png', directory)), timeout: 15_000 }).catch(() => {});
   throw error;
 } finally {
+  report.finishedAt = new Date().toISOString();
   await persist();
   await browser?.close();
   server.kill('SIGTERM');

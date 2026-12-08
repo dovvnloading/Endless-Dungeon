@@ -156,6 +156,9 @@ npm run test:pages
 # Interface hierarchy, keyboard navigation, and native desktop captures
 npm run test:ui
 
+# Opening fire, smoke, dust, quality presets, and pause/reduced-motion behavior
+npm run test:atmosphere
+
 # Extended visual/discovery/chapter review; exports an earned campaign journey
 # and starts its own production preview on port 4175
 npm run test:production
@@ -179,9 +182,12 @@ On Linux environments that need browser system libraries, use `npx playwright in
 | `npm run test:release` | Save download/import, cross-origin transfer, cancel/reload, and failure recovery |
 | `npm run test:pages` | Serve only `dist/` at the Pages project path and exercise startup, assets, controls, and persistence |
 | `npm run test:ui` | Native title/HUD/equipment captures, compact layout, keyboard inspection, nested navigation, and real talent/save behavior |
+| `npm run test:atmosphere` | Opening chapter FX, all quality presets, pause/reduced motion, earned chapter/boss captures, and later-chapter baseline |
 | `npm run test:production` | Extended discovery, relic, options, chapter-rendering and completion review with earned fixtures |
 
-[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. On a `main` push or a manual run on `main`, it packages that same verified `dist/` and deploys it to GitHub Pages. A separate read-only job tests the returned live URL and preserves its evidence; it does not rebuild or republish the game. Pull requests and other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting.
+[GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatches. Feature pushes with an open PR produce one validation run. To validate a branch without a PR, use a manual run. Node.js 24 performs the clean-install type, simulation, and production-build checks once. Seven separate browser jobs consume that exact build and preserve their own evidence: baseline play, input, recovery, Pages paths, starter equipment, interface, and atmosphere. Every job must pass the overall quality gate before deployment; a failed suite does not cancel the other suites' evidence collection.
+
+On a `main` push or a manual run on `main`, the workflow packages the verified `dist/` artifact and deploys it to GitHub Pages. A separate read-only job tests the returned live URL and preserves its evidence; it does not rebuild or republish the game. Pull requests and manual runs on other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting. See [CI reliability](docs/CI_RELIABILITY.md) for failure diagnosis and the browser execution contract.
 
 ## Architecture
 

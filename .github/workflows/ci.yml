@@ -1,7 +1,10 @@
 name: Quality gates and GitHub Pages
 
 on:
+  # A PR already validates its merge result. Do not run a second copy of every
+  # software-rendered browser suite for the same feature-branch push.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -9,17 +12,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
+  group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # Never interrupt an in-flight production deployment. PRs remain replaceable.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  validate:
-    name: Types, simulation, build, and browser
+  build:
+    name: Types, simulation, and production build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
-      # Official action tag SHAs verified on 2026-12-07. Update deliberately.
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -37,54 +39,56 @@ jobs:
       - name: Check types, simulation tests, and production build
         run: npm run check
 
-      - name: Install browser and system dependencies
-        run: npx playwright install --with-deps chromium
-
-      - name: Exercise the production browser build
-        run: npm run test:e2e -- --baseline-only
-
-      - name: Check movement, targeting, and pointer release
-        run: npm run test:input
-
-      - name: Check save transfer and graphics recovery
-        run: npm run test:release
-
-      - name: Verify the game at the GitHub Pages project path
-        run: npm run test:pages
-
-      - name: Preserve browser evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: browser-evidence-${{ github.run_id }}
-          path: artifacts/
-          if-no-files-found: warn
-          retention-days: 14
-
+      # Every browser job and the deployment consume this exact build.
       - name: Preserve distributable build and notices
-        if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: endless-dungeon-browser-build
+          overwrite: true
           path: |
             dist/
             THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           retention-days: 14
 
-      - name: Package the verified build for GitHub Pages
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
-        with:
-          path: dist/
-          retention-days: 7
-
-  # The asset captures are a separate required gate rather than consuming the
-  # original browser journey's job budget. A failure here also blocks deployment.
-  starter-visuals:
-    name: Starter equipment browser
+  browser:
+    name: ${{ matrix.name }}
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      # Preserve every suite's result and evidence when another suite fails.
+      fail-fast: false
+      matrix:
+        include:
+          - suite: baseline
+            name: Production browser smoke
+            command: npm run test:e2e -- --baseline-only
+            timeout: 20
+          - suite: input
+            name: Movement and pointer browser
+            command: npm run test:input
+            timeout: 15
+          - suite: release
+            name: Save transfer and graphics recovery
+            command: npm run test:release
+            timeout: 20
+          - suite: pages
+            name: GitHub Pages project path
+            command: npm run test:pages
+            timeout: 15
+          - suite: starter
+            name: Starter equipment browser
+            command: npm run test:e2e -- --starter-only
+            timeout: 20
+          - suite: ui
+            name: Interface and keyboard browser
+            command: npm run test:ui
+            timeout: 30
+          - suite: atmosphere
+            name: Opening atmosphere browser
+            command: npm run test:atmosphere
+            timeout: 20
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -100,106 +104,51 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Build the production game
-        run: npm run build
+      - name: Restore the production build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: endless-dungeon-browser-build
 
       - name: Install browser and system dependencies
         run: npx playwright install --with-deps chromium
 
-      - name: Exercise all twelve starter equipment assets
-        run: npm run test:e2e -- --starter-only
+      - name: Run the browser suite
+        run: ${{ matrix.command }}
 
-      - name: Preserve starter equipment browser evidence
+      - name: Preserve browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: starter-equipment-evidence-${{ github.run_id }}
+          name: browser-${{ matrix.suite }}-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
 
-  ui-review:
-    name: Interface and keyboard browser
+  validate:
+    # Retain a stable overall check for branch rules and make skipped/failed
+    # dependencies fail explicitly rather than appearing as a green gate.
+    name: Types, simulation, build, and browser
+    if: always()
+    needs: [build, browser]
     runs-on: ubuntu-24.04
-    # Thirteen native SwiftShader captures plus the real keyboard journey exceeded 20 minutes.
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
-      - name: Check out source
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: '24'
-          cache: npm
-
-      - name: Install locked dependencies
-        run: npm ci
-
-      - name: Build the production game
-        run: npm run build
-
-      - name: Install browser and system dependencies
-        run: npx playwright install --with-deps chromium
-
-      - name: Review interface, keyboard navigation, and desktop layouts
-        run: npm run test:ui
-
-      - name: Preserve interface browser evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ui-review-evidence-${{ github.run_id }}
-          path: artifacts/ui-review/
-          if-no-files-found: warn
-          retention-days: 14
-
-  atmosphere-review:
-    name: Opening atmosphere browser
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Check out source
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: '24'
-          cache: npm
-
-      - name: Install locked dependencies
-        run: npm ci
-
-      - name: Build the production game
-        run: npm run build
-
-      - name: Install browser and system dependencies
-        run: npx playwright install --with-deps chromium
-
-      - name: Capture and verify the opening atmosphere
-        run: npm run test:atmosphere
-
-      - name: Preserve opening atmosphere evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: atmosphere-evidence-${{ github.run_id }}
-          path: artifacts/atmosphere-review/
-          if-no-files-found: warn
-          retention-days: 14
+      - name: Require every quality gate
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          test "$BUILD_RESULT" = success
+          test "$BROWSER_RESULT" = success
 
   deploy:
     name: Publish the playable game
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [validate, starter-visuals, ui-review, atmosphere-review]
+    needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     outputs:
@@ -211,14 +160,26 @@ jobs:
       group: github-pages
       cancel-in-progress: false
     steps:
-      # Enable Settings > Pages > Source: GitHub Actions once for this repository.
-      # The default workflow token cannot enable a previously disabled Pages site.
+      - name: Restore the verified production build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: endless-dungeon-browser-build
+
       - name: Check GitHub Pages configuration
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Package the verified build for GitHub Pages
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 7
 
       - name: Deploy the verified artifact
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
   verify-published:
     name: Verify the live playable site
@@ -254,7 +215,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: live-site-evidence-${{ github.run_id }}
+          name: live-site-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
