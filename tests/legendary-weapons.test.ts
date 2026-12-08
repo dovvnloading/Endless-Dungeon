@@ -182,7 +182,7 @@ test('equipped range, cast-time relic synergy, and canceled windup remain author
 
 test('unclaimed boss weapon survives checkpoint reload and is recovered before chapter departure; full pack cannot silently lose it', () => {
   const game = new GameEngine(84021); game.startNew();
-  const state = game.state, player = state.player;
+  const state = game.state;
   state.enemies = [];
   for (const ward of state.world.shrines) ward.activated = true;
   state.objective.seals = 3; state.objective.bossAwake = true; state.objective.bossDefeated = true; state.world.exit.active = true;
