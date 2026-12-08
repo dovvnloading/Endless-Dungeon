@@ -1,5 +1,9 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
-import type { StarterAssetId } from '../game/types';
+import type { LegendaryWeaponId, StarterAssetId } from '../game/types';
+import { legendaryWeaponDefinition } from '../game/legendary-weapons';
+import { legendarySurfaces, legendaryWeaponVolume } from './legendary-weapon-sculpt';
+
+type EquipmentAssetId = StarterAssetId | LegendaryWeaponId;
 import { starterDefinition } from '../game/starter-items';
 import { meshVoxels, VoxelVolume } from './voxel';
 
@@ -321,8 +325,10 @@ const SCULPTS: Record<StarterAssetId, () => VoxelVolume> = {
 
 /** Geometry and portrait share the same source, face occlusion and material data.
  * Bake per-face material parameters to keep a sculpt to one color-pass draw. */
-export function createStarterGeometry(id: StarterAssetId): BufferGeometry {
-  const geometry = meshVoxels(SCULPTS[id]());
+export function createStarterGeometry(id: EquipmentAssetId): BufferGeometry {
+  const legendary = legendaryWeaponDefinition(id);
+  const geometry = meshVoxels(legendary ? legendaryWeaponVolume(legendary) : SCULPTS[id as StarterAssetId]());
+  const surfaces = legendary ? [...SURFACES.slice(0, 8), ...legendarySurfaces(legendary)] : SURFACES;
   const color = geometry.getAttribute('color');
   const indices = geometry.index!;
   const materialIds = new Uint8Array(color.count);
@@ -331,10 +337,10 @@ export function createStarterGeometry(id: StarterAssetId): BufferGeometry {
   }
   const colors = new Float32Array(color.count * 3);
   const params = new Float32Array(color.count * 3);
-  const palette = SURFACES.map(surface => new Color(surface.color));
+  const palette = surfaces.map(surface => new Color(surface.color));
   for (let i = 0; i < color.count; i++) {
     const material = materialIds[i];
-    const surface = SURFACES[material];
+    const surface = surfaces[material];
     const c = palette[material];
     const ao = color.getX(i);
     colors.set([c.r * ao, c.g * ao, c.b * ao], i * 3);
@@ -349,10 +355,10 @@ export function createStarterGeometry(id: StarterAssetId): BufferGeometry {
   return geometry;
 }
 
-/** Shared GPU resources are bounded to twelve IDs for the renderer lifetime.
+/** Shared GPU resources are bounded to the authored equipment IDs for the renderer lifetime.
  * Individual drops never own or dispose these materials or meshes' geometry. */
 export class StarterAssetFactory {
-  private readonly geometries = new Map<StarterAssetId, BufferGeometry>();
+  private readonly geometries = new Map<EquipmentAssetId, BufferGeometry>();
   private readonly surface = new MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 1, metalness: 1 });
   private disposed = false;
 
@@ -368,7 +374,7 @@ export class StarterAssetFactory {
     this.surface.customProgramCacheKey = () => 'starter-voxel-surface-v1';
   }
 
-  create(id: StarterAssetId): Mesh<BufferGeometry, MeshStandardMaterial> {
+  create(id: EquipmentAssetId): Mesh<BufferGeometry, MeshStandardMaterial> {
     if (this.disposed) throw new Error('Starter asset factory has been disposed.');
     let geometry = this.geometries.get(id);
     if (!geometry) { geometry = createStarterGeometry(id); this.geometries.set(id, geometry); }

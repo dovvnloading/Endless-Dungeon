@@ -11,6 +11,7 @@ export type StarterAssetId =
   | 'vigil-longsword' | 'navebreaker' | 'pilgrim-jack' | 'hearth-lantern'
   | 'sounding-sabre' | 'archive-lamellar' | 'diver-halfplate' | 'sounding-weight'
   | 'shift-falchion' | 'kilnward-cuirass' | 'shift-bell' | 'banked-coal';
+export type LegendaryWeaponId = 'bellrender' | 'drowned-fang' | 'furnaceheart' | 'marrows-due' | 'thornwake' | 'starless-verdict' | 'crownfall';
 export type RelicPowerId = 'nova-echo' | 'lance-chain' | 'ember-trail';
 
 export interface InputFrame {
@@ -74,7 +75,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
-  power?: RelicPowerId; locked?: boolean; assetId?: StarterAssetId;
+  power?: RelicPowerId; locked?: boolean; assetId?: StarterAssetId; legendaryWeaponId?: LegendaryWeaponId;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';
@@ -131,8 +132,8 @@ export interface GameState {
   checkpoint: Vec2; journal: string[];
   discovery: DiscoveryProgress;
 }
-export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic';
+export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic' | 'weapon';
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
-  color?: string; critical?: boolean; kind?: string;
+  color?: string; critical?: boolean; kind?: string; angle?: number;
 }

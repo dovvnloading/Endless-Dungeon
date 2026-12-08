@@ -329,6 +329,11 @@ export class AudioEngine {
           this.noise({ duration: 0.38, gain: 0.055, frequency: 1400, endFrequency: 450, attack: 0.04, pan, priority: 1 }, 'bandpass');
         }
         break;
+      case 'weapon':
+        if (!this.allow('weapon', 0.22)) break;
+        this.tone({ duration: 0.19, gain: 0.037, frequency: 440, endFrequency: 196, pan, priority: 1 }, 'triangle');
+        this.noise({ duration: 0.12, gain: 0.032, frequency: 1800, endFrequency: 580, pan, priority: 1 }, 'bandpass');
+        break;
       case 'death':
         this.tone({ duration: 1.2, gain: 0.12, frequency: 110, endFrequency: 41.2, attack: 0.025, priority: 3 });
         this.tone({ duration: 0.9, gain: 0.055, frequency: 164.81, endFrequency: 61.74, attack: 0.03, priority: 3 });

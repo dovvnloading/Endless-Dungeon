@@ -20,6 +20,7 @@ import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
+import { equippedLegendaryWeapon, legendaryWeapon, legendaryWeaponDefinition } from '../game/legendary-weapons';
 import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
 export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean; cameraShake: number; cameraZoom: number }
@@ -79,6 +80,8 @@ export class DungeonRenderer {
   private readonly particleMesh: InstancedMesh;
   private readonly particles: Particle[];
   private particleCursor = 0;
+  private readonly weaponTip = new Vector3();
+  private nextWeaponTrail = 0;
   private readonly transform = new Object3D();
   private readonly projectileGeometry = new SphereGeometry(0.14, 6, 4);
   private readonly effectFactory = new CombatEffectFactory();
@@ -230,6 +233,7 @@ export class DungeonRenderer {
     for (const label of this.labels.values()) label.remove();
     this.labels.clear();
     this.particles.forEach(p => p.life = 0);
+    this.nextWeaponTrail = 0;
     this.world = new WorldVisual(state.world, CHAPTERS[state.chapter]);
     this.worldReference = state.world;
     this.scene.add(this.world.group);
@@ -300,7 +304,15 @@ export class DungeonRenderer {
         this.actors.set(actor.id, visual);
         this.scene.add(visual.group);
       }
+      const weapon = actor.kind === 'player' ? equippedLegendaryWeapon(actor) : undefined;
+      if (actor.kind === 'player') visual.setWeaponRig(weapon ? this.factory.weaponRig(weapon) : undefined);
       visual.update(actor, dt, this.totalTime, !this.settings.reducedMotion);
+      if (weapon && actor.hp > 0 && state.phase === 'playing' && dt > 0 && !this.settings.reducedMotion && this.settings.quality !== 'low' && this.totalTime >= this.nextWeaponTrail) {
+        const swinging = actor.attackTimer > 0;
+        this.nextWeaponTrail = this.totalTime + (swinging ? 0.055 : 0.20);
+        visual.weaponTip(this.weaponTip, weapon);
+        this.emit(this.weaponTip.x, this.weaponTip.y, this.weaponTip.z, swinging ? 3 : 1, weapon.color, swinging ? 1.35 : 0.35);
+      }
       visual.group.visible = actor.hp > 0 || actor.kind === 'player';
     }
     for (const [id, visual] of this.actors) if (!alive.has(id)) {
@@ -363,7 +375,7 @@ export class DungeonRenderer {
   private makeLoot(drop: LootDrop): Group {
     const group = new Group();
     const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
-    const definition = drop.item && starterArt(drop.item);
+    const definition = drop.item && (legendaryWeapon(drop.item) ?? starterArt(drop.item));
     if (definition) {
       const object = this.starterAssets.create(definition.id);
       object.rotation.z = 0.45 + (drop.id % 7) * 0.19;
@@ -409,11 +421,12 @@ export class DungeonRenderer {
     this.scene.remove(group);
   }
 
-  private emit(x: number, y: number, z: number, count: number, color: number, speed: number): void {
+  private emit(x: number, y: number, z: number, count: number, color: number, speed: number, direction?: { angle: number; arc: number }): void {
     if (this.settings.reducedMotion) count = Math.min(count, 5);
     for (let i = 0; i < count; i++) {
       const particle = this.particles[this.particleCursor++ % this.particles.length];
-      const a = hash3(this.particleCursor, 1, 9) * Math.PI * 2;
+      const fraction = hash3(this.particleCursor, 1, 9);
+      const a = direction ? Math.PI / 2 - direction.angle + (fraction - 0.5) * direction.arc : fraction * Math.PI * 2;
       const velocity = (0.25 + hash3(this.particleCursor, 3, 9) * 0.75) * speed;
       Object.assign(particle, { x, y, z, vx: Math.cos(a) * velocity, vy: velocity * (0.3 + hash3(this.particleCursor, 4, 9) * 0.6), vz: Math.sin(a) * velocity, life: 0.35 + hash3(this.particleCursor, 2, 9) * 0.4, size: 0.028 + hash3(this.particleCursor, 5, 9) * 0.05 });
       particle.maxLife = particle.life;
@@ -456,6 +469,16 @@ export class DungeonRenderer {
     if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
     if (event.type === 'memory' || event.type === 'cache') this.emit(x, 0.9, z, 24, 0xe1c58a, 1.2);
     if (event.type === 'relic') this.emit(x, 0.6, z, 20, event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70, 2.5);
+    if (event.type === 'weapon') {
+      const weapon = legendaryWeaponDefinition(event.kind);
+      if (!weapon) return;
+      const scale = this.settings.quality === 'low' ? 0.35 : this.settings.quality === 'balanced' ? 0.65 : 1;
+      const direction = weapon.skill === 'nova' ? undefined : { angle: event.angle ?? 0, arc: weapon.skill === 'attack' ? 2.3 + (weapon.bonus.arc ?? 0) : 0.42 };
+      const count = weapon.skill === 'nova' ? 64 : weapon.skill === 'attack' ? 36 : 24;
+      const speed = weapon.skill === 'nova' ? 5.4 : weapon.skill === 'attack' ? 4.0 : 6.2;
+      this.emit(x, weapon.skill === 'nova' ? 0.22 : 0.72, z, Math.ceil(count * scale), weapon.color, speed, direction);
+      this.emit(x, 0.65, z, Math.ceil(count * scale * 0.25), weapon.accent, speed * 0.65, direction);
+    }
   }
 
   private label(id: string, className: string): HTMLElement {

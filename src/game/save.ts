@@ -1,7 +1,8 @@
-import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, RELIC_POWERS, SAVE_VERSION, TALENTS } from './content';
+import { BOSS_REWARD_SLOTS, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, MEMORIES, RELIC_POWERS, SAVE_VERSION, TALENTS } from './content';
 import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
 import { createWorld } from './world';
 import { starterDefinition } from './starter-items';
+import { legendaryWeaponDefinition } from './legendary-weapons';
 
 interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean; encounterId?: string }
 export interface SavePayload {
@@ -50,6 +51,8 @@ function validItem(value: unknown): value is Item {
     const definition = starterDefinition(value.assetId);
     if (!definition || definition.slot !== value.slot || value.rarity === 'legendary') return false;
   }
+  if (value.legendaryWeaponId !== undefined && (!legendaryWeaponDefinition(value.legendaryWeaponId)
+      || value.slot !== 'weapon' || value.rarity !== 'legendary' || value.assetId !== undefined || value.power !== undefined)) return false;
   if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, RELIC_POWERS.map(power => power.id)))) return false;
   for (const [key, stat] of Object.entries(value.stats)) {
     if (!(key in statLimits) || !number(stat, 0, statLimits[key as keyof ItemStats])) return false;
@@ -116,7 +119,7 @@ export function decodeSave(serialized: string): SavePayload | null {
     else { if (drop.amount !== 1) return null; groundFlasks++; }
     ids.add(drop.id);
   }
-  if (groundItems > MAX_GROUND_ITEMS + (value.bossDefeated ? 1 : 0) || groundGold > MAX_GROUND_GOLD || groundFlasks > MAX_GROUND_FLASKS) return null;
+  if (groundItems > MAX_GROUND_ITEMS + (value.bossDefeated ? BOSS_REWARD_SLOTS : 0) || groundGold > MAX_GROUND_GOLD || groundFlasks > MAX_GROUND_FLASKS) return null;
   if (!isRecord(value.stats)) return null;
   for (const key of ['kills', 'damageDealt', 'damageTaken', 'itemsFound', 'sealsBound', 'elapsed', 'deaths', 'chaptersCleared']) {
     if (!number(value.stats[key], 0, 1_000_000_000)) return null;
