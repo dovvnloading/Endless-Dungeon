@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 import { assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
@@ -48,7 +48,7 @@ const storedSave = () => page.evaluate(key => JSON.parse(localStorage.getItem(ke
 const rendered = async (count = 3) => { const before = await snapshot(); await waitState(target => window.__ENDLESS_DUNGEON__.snapshot().frames >= target, before.frames + count); };
 const capture = async name => {
   const file = `${name}.jpg`;
-  await page.screenshot({ path: `${output}/${file}`, type: 'jpeg', quality: 86, timeout: 90_000 });
+  await page.screenshot({ path: `${output}/${file}`, type: 'jpeg', quality: 86, timeout: screenshotTimeout });
   report.captures.push({ file, viewport: page.viewportSize(), settings: await settings(), state: await snapshot() });
   checkpointReport();
   console.log(`CAPTURE ${file}`);
@@ -120,7 +120,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(ready, 'Production preview started');
-  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'] });
+  browser = await launchBrowser();
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await context.addInitScript(key => { if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ quality: 'high', volume: 0, reducedMotion: false, hudScale: 1, cameraShake: 1, cameraZoom: 1 })); }, SETTINGS_KEY);

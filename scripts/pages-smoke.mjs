@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
+import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 // Serve only the distributable at a project subdirectory. Unlike Vite preview,
 // this server never falls back to index.html for a missing asset or route.
@@ -114,11 +115,7 @@ try {
   assert.match(await noticeResponse.text(), /Three\.js/i);
   record('built HTML, script and stylesheet references, CSS font files, favicon, and notices return correct static resources');
 
-  browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'],
-  });
+  browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   await context.addInitScript(() => {
     if (localStorage.getItem('endless-dungeon:settings:v1') === null) {
@@ -137,9 +134,10 @@ try {
     if (message.type() === 'warning') warnings.push(message.text());
   });
 
-  const navigation = await page.goto(base.href, { waitUntil: 'networkidle' });
-  assert.ok(navigation?.ok());
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  // Use the same bounded HTTP and rendered readiness checks as the other
+  // browser gates, rather than a network-idle heuristic on software WebGL.
+  await navigateDocument(page, base.href);
+  await waitForGameReady(page);
   assert.equal((await snapshot()).phase, 'menu');
   await checkBundledFonts();
   for (const type of ['script', 'stylesheet', 'font']) {
@@ -185,10 +183,10 @@ try {
   await page.locator('[data-action="quit"]').filter({ visible: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
   assert.ok(await page.evaluate(() => localStorage.getItem('endless-dungeon:checkpoint:v1')));
-  // Reload readiness is the new document's rendered game and bundled fonts.
-  const reloaded = await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
-  assert.ok(reloaded?.ok(), 'Project reload must return a successful navigation response.');
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  // A real same-page reload must commit successfully and render the new game.
+  // Allow the shared cold-document budget; gameplay deadlines stay unchanged.
+  await navigateDocument(page);
+  await waitForGameReady(page);
   await checkBundledFonts();
   assert.equal(page.url(), base.href);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
@@ -196,7 +194,7 @@ try {
   assert.equal((await snapshot()).chapter, first.chapter);
   record('pause, save, a direct project-path reload, and continue restore a playable checkpoint');
 
-  await page.screenshot({ path: new URL('pages-gameplay.png', evidence).pathname, timeout: 90_000 });
+  await page.screenshot({ path: new URL('pages-gameplay.png', evidence).pathname, timeout: screenshotTimeout });
   assert.deepEqual(errors, [], `Runtime or resource errors: ${errors.join('\n')}`);
   record('no page exceptions, missing resources, or WebGL shader errors');
   await writeFile(new URL('pages-report.json', evidence), JSON.stringify({

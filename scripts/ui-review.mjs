@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
-import { chromium } from 'playwright';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 import { assertFullyVisible, assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
@@ -60,7 +60,7 @@ const newContext = async save => browser.newContext({
 const capture = async name => {
   await rendered();
   const file = `${name}.png`;
-  await page.screenshot({ path: new URL(file, output).pathname, timeout: 90_000 });
+  await page.screenshot({ path: new URL(file, output).pathname, timeout: screenshotTimeout });
   report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), settings: await settings() });
   checkpoint();
   console.log(`CAPTURE ${file}`);
@@ -143,8 +143,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(ready, `Production preview did not start: ${serverOutput}`);
-  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined, headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'] });
+  browser = await launchBrowser();
   report.browser = browser.version();
 
   const fresh = await newContext();

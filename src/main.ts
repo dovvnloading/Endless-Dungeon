@@ -57,12 +57,14 @@ async function boot(): Promise<void> {
   let saveWarningShown = false;
   let userStarted = false;
   let raf = 0;
+  let fatalCleanupTimer: ReturnType<typeof setTimeout> | undefined;
   let frameCount = 0;
   let lastFrame = performance.now();
   let uiElapsed = 0;
   let saveElapsed = 0;
   const downloads = new Map<string, ReturnType<typeof setTimeout>>();
   const renderer = new DungeonRenderer(document.getElementById('game')!, settings, lost => {
+    if (frameFailed) return;
     contextLost = lost;
     if (lost) {
       input?.clear();
@@ -219,18 +221,27 @@ async function boot(): Promise<void> {
       input.clear(); engine.pause(); audio.setActive(false);
       console.error('Game frame failed:', error);
       showFailure('The game could not continue drawing the scene. Reload to return to your last saved checkpoint. If this happens again, try a current desktop browser with hardware acceleration enabled.');
+      // Yield the current frame with recovery ready. A separate task does not
+      // depend on another animation frame from the failed graphics pipeline.
+      // Lose the context before deleting its resources; saving stays disabled.
+      fatalCleanupTimer = setTimeout(() => {
+        fatalCleanupTimer = undefined;
+        try { renderer.renderer.forceContextLoss(); } catch (cleanupError) { console.warn('Graphics context release after frame failure:', cleanupError); }
+        try { renderer.dispose(); } catch (cleanupError) { console.warn('Graphics cleanup after frame failure:', cleanupError); }
+      }, 0);
     }
   };
 
   // Read-only diagnostics support browser smoke checks without shipping a mutation/cheat API.
   Object.defineProperty(window, '__ENDLESS_DUNGEON__', {
     value: Object.freeze({
-      snapshot: () => ({ phase: engine.state.phase, chapter: engine.state.chapter, time: engine.state.time, player: { x: engine.state.player.x, z: engine.state.player.z, hp: engine.state.player.hp, mana: engine.state.player.mana, level: engine.state.player.level, cooldowns: { ...engine.state.player.cooldowns } }, enemies: engine.state.enemies.length, seals: engine.state.objective.seals, frames: frameCount, render: renderer.getStats() }),
+      snapshot: () => ({ phase: engine.state.phase, chapter: engine.state.chapter, time: engine.state.time, player: { x: engine.state.player.x, z: engine.state.player.z, hp: engine.state.player.hp, mana: engine.state.player.mana, level: engine.state.player.level, cooldowns: { ...engine.state.player.cooldowns } }, enemies: engine.state.enemies.length, seals: engine.state.objective.seals, frames: frameCount, render: renderer.getStats(), atmosphere: renderer.getAtmosphereStats() }),
       project: (x: number, z: number, y = 0) => renderer.project(x, z, y),
     }), configurable: true,
   });
   if (import.meta.env.DEV) Object.defineProperty(window, '__ED_DEV__', { value: { engine, renderer }, configurable: true });
   if (import.meta.hot) import.meta.hot.dispose(() => {
+    if (fatalCleanupTimer !== undefined) clearTimeout(fatalCleanupTimer);
     cancelAnimationFrame(raf); input.dispose(); ui.destroy(); renderer.dispose(); audio.dispose();
     document.removeEventListener('visibilitychange', visibility); window.removeEventListener('pagehide', save);
     delete (window as unknown as Record<string, unknown>).__ENDLESS_DUNGEON__;

@@ -7,6 +7,7 @@ import {
 import type { Chapter, Room, Vec2, WorldLayout } from '../game/types';
 import type { MaterialSet } from './materials';
 import { hash3, meshVoxels, VoxelVolume } from './voxel';
+import type { LandmarkAtmosphereAnchor } from './atmosphere';
 
 type Surface = Exclude<keyof MaterialSet, 'dispose'>;
 type OwnedMaterial = MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial;
@@ -16,6 +17,7 @@ export interface LandmarkContext {
   material<T extends OwnedMaterial>(value: T): T;
   block(surface: Surface, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry?: number, rz?: number, tint?: number, smooth?: boolean): void;
   brazier(x: number, z: number, height?: number): void;
+  atmosphere?(anchor: LandmarkAtmosphereAnchor): void;
 }
 
 /** Authored architecture stays outside traversal; floor ornament remains shallow. */
@@ -30,9 +32,9 @@ export class RealmLandmarks {
     this.stone = c.material(c.materials.stone.clone()); this.stone.vertexColors = true;
     this.glass = [0x7b979e, 0xbda570, 0x526d80].map(color => c.material(new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2, metalness: 0.08, roughness: 0.35, side: DoubleSide })));
     this.shaftMaterial = c.material(new ShaderMaterial({
-      uniforms: { tint: { value: new Color(c.chapter.palette.light) } },
+      uniforms: { tint: { value: new Color(c.chapter.palette.light) }, intensity: { value: c.chapter.biome === 'ash' ? 0.085 : 0.037 } },
       vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'varying vec2 vUv;uniform vec3 tint;void main(){float side=pow(max(0.,1.-abs(vUv.x*2.-1.)),2.);float ends=smoothstep(0.,.23,vUv.y)*(1.-smoothstep(.7,1.,vUv.y));gl_FragColor=vec4(tint,side*ends*.037);}',
+      fragmentShader: 'varying vec2 vUv;uniform vec3 tint;uniform float intensity;void main(){float u=(vUv.x-.5)/(1.-vUv.y*.36);float side=pow(max(0.,1.-abs(u*2.)),2.);float ends=smoothstep(0.,.2,vUv.y)*(1.-smoothstep(.76,1.,vUv.y));float streaks=.82+.12*sin(u*24.)+.06*sin(u*57.+vUv.y*3.);gl_FragColor=vec4(tint,side*ends*streaks*intensity);}',
       transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending,
     }));
     const entry = c.layout.rooms.find(room => room.kind === 'entrance' && this.inRoom(room, c.layout.spawn.x, c.layout.spawn.z)) ?? c.layout.rooms.find(room => room.kind === 'entrance');
@@ -167,6 +169,10 @@ export class RealmLandmarks {
   private shaft(x: number, z: number, height: number): void {
     const mesh = this.mesh(this.geometry('shaft', () => new PlaneGeometry(3.6, 7.5)), this.shaftMaterial, x, height / 2, z);
     mesh.rotation.set(-0.25, -0.6, -0.28); mesh.castShadow = mesh.receiveShadow = false;
+    if (this.c.chapter.biome === 'ash') {
+      mesh.scale.y = height / 7.5;
+      this.c.atmosphere?.({ kind: 'shaft', x, y: height / 2, z, span: height });
+    }
   }
 
   private edgeDetails(room: Room): void {
@@ -220,6 +226,7 @@ export class RealmLandmarks {
     for (let i = 0; i < 8; i++) this.c.block('gold', x + 0.4, 2.2, z + 0.64, 0.035, 1.3, 0.035, 0, i * Math.PI / 8);
     this.rotations.push({ object: wheel, axis: 'z', initial: 0, rate: 0.035 });
     this.c.block('wood', x, 3.15, z, 2.2, 0.2, 1.4);
+    if (this.c.chapter.biome === 'tide') this.c.atmosphere?.({ kind: 'steam', x: x + 0.8, y: -0.16, z: z + 0.8, span: 1.1 });
   }
 
   private furnace(x: number, z: number): void {
@@ -240,6 +247,8 @@ export class RealmLandmarks {
     for (const side of [-1, 1]) {
       const pipe = this.mesh(this.geometry('pipe', () => new CylinderGeometry(0.13, 0.13, 4.8, 8)), this.c.materials.metal, x + side * 1.15, 2.9, z - 0.35);
       pipe.rotation.z = side * 0.08;
+      // The visible mouth of each tilted pipe is the actual exhaust origin.
+      this.c.atmosphere?.({ kind: 'chimney', x: x + side * 1.15 - Math.sin(pipe.rotation.z) * 2.4, y: 2.9 + Math.cos(pipe.rotation.z) * 2.4, z: z - 0.35, span: 3.8 });
     }
     this.c.block('darkStone', x, 0.07, z, 2.8, 0.16, 2.7);
   }

@@ -69,6 +69,7 @@ export class DungeonRenderer {
   private width = 1;
   private height = 1;
   private totalTime = 0;
+  private disposed = false;
   private currentPhase = '';
   private shake = 0;
   private framing = 1;
@@ -232,6 +233,7 @@ export class DungeonRenderer {
     this.world = new WorldVisual(state.world, CHAPTERS[state.chapter]);
     this.worldReference = state.world;
     this.scene.add(this.world.group);
+    this.dust.visible = !this.world.atmosphere;
     const chapter = CHAPTERS[state.chapter];
     (this.scene.background as Color).setHex(chapter.palette.fog);
     (this.scene.fog as FogExp2).color.setHex(chapter.palette.fog);
@@ -267,7 +269,8 @@ export class DungeonRenderer {
     this.sunlight.position.set(this.target.x - 14, 29, this.target.z - 12);
     this.sunlight.target.position.set(this.target.x, 0, this.target.z);
     this.sunlight.target.updateMatrixWorld();
-    this.world!.update(this.totalTime, motion, this.target.x, this.target.z);
+    this.world!.update(this.totalTime, motion, this.target.x, this.target.z,
+      this.settings.quality, this.height * this.renderer.getPixelRatio(), menu || state.phase === 'playing');
     this.dust.position.set(this.target.x, motion ? Math.sin(this.totalTime * 0.09) * 1.5 : 0, this.target.z);
     this.dust.rotation.y = motion ? this.totalTime * 0.003 : 0;
     this.cursor.visible = !menu && state.phase === 'playing' && this.cursorPoint !== null;
@@ -553,11 +556,15 @@ export class DungeonRenderer {
     return result;
   }
 
+  getAtmosphereStats() { return this.world?.atmosphere?.getStats() ?? null; }
+
   getStats(): { calls: number; triangles: number; geometries: number; textures: number } {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, ...this.renderer.info.memory };
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     window.removeEventListener('resize', this.resizeHandler);
     this.canvas.removeEventListener('webglcontextlost', this.contextLostHandler);
     this.canvas.removeEventListener('webglcontextrestored', this.contextRestoredHandler);

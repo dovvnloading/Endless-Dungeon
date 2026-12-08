@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { spawn, execFileSync } from 'node:child_process';
-import { chromium } from 'playwright';
+import { launchBrowser, screenshotTimeout } from './browser-launch.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 import { assertFullyVisible, assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
@@ -42,8 +42,6 @@ const openGameDocument = async url => {
   assert.ok(fonts.some(family => family.includes('Cinzel')), 'The bundled title font must load.');
   assert.ok(fonts.some(family => family.includes('Manrope')), 'The bundled interface font must load.');
 };
-// Software-rendered capture can outlast Playwright's default on busy CI runners.
-const screenshotTimeout = 90_000;
 
 try {
   let ready = false;
@@ -53,11 +51,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(ready, `Production preview did not start: ${serverOutput}`);
-  browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu'],
-  });
+  browser = await launchBrowser();
   let context;
   if (runBaseline) {
     context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });

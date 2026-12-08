@@ -13,8 +13,8 @@ export async function navigateDocument(page, url) {
 }
 
 export async function waitForGameReady(page) {
-  // Match the existing bounded software-rendered screenshot allowance for cold
-  // boots only. Gameplay/input assertions keep their own unchanged deadlines.
+  // Cold boots retain their separate 90-second allowance. Screenshot readback
+  // has its own budget; gameplay/input assertions keep their own deadlines.
   await page.waitForFunction(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2, null, { timeout: 90_000 });
   await page.locator('#boot').waitFor({ state: 'detached', timeout: 45_000 });
 }

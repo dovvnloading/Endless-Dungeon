@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, BufferGeometry, Group, InstancedMesh, Material, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three';
 import { RealmLandmarks, type LandmarkContext } from '../src/engine/world-landmarks';
+import type { LandmarkAtmosphereAnchor } from '../src/engine/atmosphere';
 import type { MaterialSet } from '../src/engine/materials';
 import { CHAPTERS } from '../src/game/content';
 import type { WorldLayout } from '../src/game/types';
@@ -11,9 +12,10 @@ const SURFACES = ['stone', 'darkStone', 'floor', 'metal', 'gold', 'wood', 'bone'
 interface PlacedBlock { surface: string; x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; rz: number }
 
 /** Exercise the actual geometry generator, without a canvas, renderer, or GPU. */
-function generate(chapter: number): { layout: WorldLayout; group: Group; blocks: PlacedBlock[]; dispose(): void } {
+function generate(chapter: number): { layout: WorldLayout; group: Group; blocks: PlacedBlock[]; sources: LandmarkAtmosphereAnchor[]; dispose(): void } {
   const layout = createWorld(chapter, 4815), group = new Group(), blocks: PlacedBlock[] = [];
   const geometries = new Set<BufferGeometry>(), ownedMaterials = new Set<Material>();
+  const sources: LandmarkAtmosphereAnchor[] = [];
   const family = Object.fromEntries(SURFACES.map(surface => [surface, new MeshStandardMaterial()])) as Record<(typeof SURFACES)[number], MeshStandardMaterial>;
   const materials: MaterialSet = { ...family, dispose: () => Object.values(family).forEach(material => material.dispose()) };
   const context: LandmarkContext = {
@@ -22,10 +24,11 @@ function generate(chapter: number): { layout: WorldLayout; group: Group; blocks:
     material: material => { ownedMaterials.add(material); return material; },
     block: (surface, x, y, z, sx, sy, sz, ry = 0, rz = 0) => blocks.push({ surface, x, y, z, sx, sy, sz, ry, rz }),
     brazier: () => undefined,
+    atmosphere: anchor => sources.push(anchor),
   };
   new RealmLandmarks(context); group.updateMatrixWorld(true);
   return {
-    layout, group, blocks,
+    layout, group, blocks, sources,
     dispose: () => {
       group.traverse(object => { if (object instanceof InstancedMesh) object.dispose(); });
       geometries.forEach(geometry => geometry.dispose()); ownedMaterials.forEach(material => material.dispose()); materials.dispose();
@@ -81,6 +84,31 @@ test('the affected rose wall and crossing boiler are retained with bounded local
         assert.ok(wall, 'the arrival rose-window wall is retained');
         assert.ok(wall.x <= originalX && wall.x >= originalX - 3, 'window stays near its original wall');
         if (chapter === 0) assert.ok(originalX - wall.x <= 0.5, 'the reviewed opening composition moves only enough to clear its trim');
+      }
+    } finally { result.dispose(); }
+  }
+});
+
+
+test('landmark atmosphere originates at real shafts, archive mechanisms and boiler pipes', () => {
+  for (const chapter of [0, 1, 2, 3, 4, 5, 6]) {
+    const result = generate(chapter);
+    try {
+      if (chapter > 2) { assert.equal(result.sources.length, 0); continue; }
+      assert.ok(result.sources.length > 0 && result.sources.length <= 24);
+      const expected = ['shaft', 'steam', 'chimney'][chapter];
+      for (const source of result.sources) {
+        assert.equal(source.kind, expected);
+        if (chapter === 0) {
+          assert.ok(result.group.children.some(object => object instanceof Mesh && object.position.x === source.x && object.position.y === source.y && object.position.z === source.z), 'shaft source follows its actual mesh');
+        } else if (chapter === 1) {
+          assert.ok(result.blocks.some(block => block.surface === 'wood' && block.y === 3.15 && Math.abs(block.x + .8 - source.x) < .001 && Math.abs(block.z + .8 - source.z) < .001), 'steam source belongs to an actual archive mechanism');
+        } else {
+          assert.ok(result.group.children.some(object => object instanceof Mesh && Math.abs(object.position.y - 2.9) < .001
+            && Math.abs(object.position.x - Math.sin(object.rotation.z) * 2.4 - source.x) < .001
+            && Math.abs(object.position.y + Math.cos(object.rotation.z) * 2.4 - source.y) < .001
+            && Math.abs(object.position.z - source.z) < .001), 'chimney source follows the tilted pipe tip');
+        }
       }
     } finally { result.dispose(); }
   }
