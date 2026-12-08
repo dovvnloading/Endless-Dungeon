@@ -1,16 +1,17 @@
 import { Color, Vector3 } from 'three';
 import { createStarterGeometry } from '../engine/starter-sculpt';
 import { starterArt } from '../game/starter-items';
-import type { Item, StarterAssetId } from '../game/types';
+import type { Item, LegendaryWeaponId, StarterAssetId } from '../game/types';
+import { legendaryWeapon } from '../game/legendary-weapons';
 
-const portraits = new Map<StarterAssetId, string>();
+const portraits = new Map<StarterAssetId | LegendaryWeaponId, string>();
 const SIZE = 160;
 interface Face { xy: number[]; depth: number; color: string }
 
 /** CPU orthographic studio portrait of the actual voxel sculpture. No secondary WebGL
  * context, remote assets, or per-frame render loop. Each identity is rasterized once. */
 export function starterPortrait(item: Item): string | undefined {
-  const definition = starterArt(item);
+  const definition = legendaryWeapon(item) ?? starterArt(item);
   if (!definition) return undefined;
   const cached = portraits.get(definition.id);
   if (cached) return cached;
