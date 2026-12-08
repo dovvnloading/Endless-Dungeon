@@ -295,7 +295,15 @@ try {
   await waitForGameReady(page);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'victory');
+  // Continue restores state immediately; the outcome deliberately receives focus
+  // on its next animation frame. Require that visible control, within the same
+  // bounded UI deadline, before evaluating the focus contract.
+  await waitState(() => {
+    const target = document.querySelector('[data-node="outcome"] [data-action="quit"]');
+    return target instanceof HTMLElement && target.getClientRects().length > 0 && document.activeElement === target;
+  });
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'quit');
+  report.completedReload = { state: await snapshot(), focusedAction: await page.evaluate(() => document.activeElement.dataset.action) };
   record('Protected new-descent cancellation and full page reload retain the completed save');
   assert.deepEqual(report.errors, []);
   report.passed = true;
