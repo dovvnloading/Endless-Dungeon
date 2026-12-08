@@ -69,6 +69,7 @@ export class DungeonRenderer {
   private width = 1;
   private height = 1;
   private totalTime = 0;
+  private disposed = false;
   private currentPhase = '';
   private shake = 0;
   private framing = 1;
@@ -560,6 +561,8 @@ export class DungeonRenderer {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     window.removeEventListener('resize', this.resizeHandler);
     this.canvas.removeEventListener('webglcontextlost', this.contextLostHandler);
     this.canvas.removeEventListener('webglcontextrestored', this.contextRestoredHandler);

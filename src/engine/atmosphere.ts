@@ -7,9 +7,10 @@ import type { Chapter, WorldLayout } from '../game/types';
 
 export type AtmosphereQuality = 'low' | 'balanced' | 'high';
 export interface FlameAnchor { x: number; y: number; z: number }
+export interface LandmarkAtmosphereAnchor extends FlameAnchor { kind: 'chimney' | 'steam' | 'shaft'; span: number }
 type LayerName = 'flame' | 'smoke' | 'ember' | 'dust' | 'haze';
 interface Sample extends FlameAnchor {
-  phase: number; size: number; spread: number; rate: number; opacity: number; tier: number;
+  phase: number; size: number; spread: number; rate: number; opacity: number; tier: number; lift: number;
 }
 type Plan = Record<LayerName, Sample[]>;
 interface Profile {
@@ -25,16 +26,17 @@ const PROFILES: readonly Profile[] = [
 const LAYERS: readonly LayerName[] = ['flame', 'smoke', 'ember', 'dust', 'haze'];
 const MAX_BRAZIERS = 96;
 const MAX_ROOMS = 16;
+const MAX_LANDMARK_SOURCES = 24;
 
 /** Seeded, presentation-only samples. Tiers are ordered so lower quality keeps
  * one flame at every selected fixture rather than removing whole rooms. */
-export function createAtmospherePlan(layout: WorldLayout, anchors: readonly FlameAnchor[]): Plan {
+export function createAtmospherePlan(layout: WorldLayout, anchors: readonly FlameAnchor[], landmarkAnchors: readonly LandmarkAtmosphereAnchor[] = []): Plan {
   const plan: Plan = { flame: [], smoke: [], ember: [], dust: [], haze: [] };
   const profile = PROFILES[layout.chapter];
   if (!profile) return plan;
   const random = new Random(layout.seed ^ 0x47a5c39d ^ layout.chapter);
-  const add = (kind: LayerName, anchor: FlameAnchor, size: number, spread: number, rate: number, opacity: number, tier: number) => {
-    plan[kind].push({ ...anchor, size, spread, rate, opacity, tier, phase: random.next() });
+  const add = (kind: LayerName, anchor: FlameAnchor, size: number, spread: number, rate: number, opacity: number, tier: number, lift = 2.3) => {
+    plan[kind].push({ x: anchor.x, y: anchor.y, z: anchor.z, size, spread, rate, opacity, tier, lift, phase: random.next() });
   };
   // Use the authored fixtures, including the ones emitted by RealmLandmarks.
   // Even sampling avoids a boundary traversal order bias if future layouts grow.
@@ -52,6 +54,27 @@ export function createAtmospherePlan(layout: WorldLayout, anchors: readonly Flam
     for (let i = 0; i < 7; i++) {
       const tier = i < 2 ? 0 : i < 4 ? 1 : 2;
       add('ember', anchor, random.range(0.035, 0.075), random.range(0.28, 0.72), random.range(0.38, 0.8), layout.chapter === 1 ? 0.45 : 0.9, tier);
+    }
+  }
+  // Larger atmospheric sources belong to actual landmarks. Their footprint
+  // is visual only; a vent does not introduce an untelegraphed gameplay hazard.
+  const landmarkCount = Math.min(landmarkAnchors.length, MAX_LANDMARK_SOURCES);
+  for (let index = 0; index < landmarkCount; index++) {
+    const anchor = landmarkAnchors[Math.floor(index * landmarkAnchors.length / landmarkCount)];
+    if (anchor.kind === 'shaft') {
+      for (let i = 0; i < 18; i++) {
+        const y = random.range(-0.4, 0.4) * anchor.span;
+        add('dust', { x: anchor.x + y * 0.22 + random.range(-0.75, 0.75), y: anchor.y + y, z: anchor.z + random.range(-0.55, 0.55) },
+          random.range(0.037, 0.072), 0.24, random.range(0.065, 0.11), 1.12, i % 3);
+      }
+      continue;
+    }
+    const chimney = anchor.kind === 'chimney';
+    for (let i = 0; i < (chimney ? 8 : 6); i++) {
+      add('smoke', anchor, chimney ? random.range(1.6, 2.65) : random.range(1.1, 1.9),
+        chimney ? random.range(0.75, 1.25) : random.range(0.55, 0.95),
+        chimney ? random.range(0.11, 0.18) : random.range(0.11, 0.17),
+        chimney ? 0.92 : 0.56, i < 2 ? 0 : i < 4 ? 1 : 2, anchor.span);
     }
   }
   for (const room of layout.rooms.slice(0, MAX_ROOMS)) {
@@ -86,10 +109,11 @@ export function createAtmospherePlan(layout: WorldLayout, anchors: readonly Flam
 const VERTEX = `
 uniform float time;
 uniform float viewportHeight;
+uniform float pointLimit;
 uniform float kind;
 uniform vec2 focus;
 attribute vec4 fx;
-attribute float strength;
+attribute vec2 detail;
 varying float vAge;
 varying float vSeed;
 varying float vOpacity;
@@ -97,16 +121,17 @@ void main() {
   float p = fract(time * fx.w + fx.x);
   float a = fx.x * 6.2831853 + time * .55;
   float size = fx.y;
-  float opacity = strength;
+  float opacity = detail.x;
   vec3 point = position;
   if (kind < .5) {
-    point.y += .29 + p * .21;
-    point.xz += vec2(sin(a * 3.), cos(a * 2.1)) * fx.z * (.3 + p);
-    size *= .84 + .18 * sin(p * 6.2831853 + fx.x * 12.);
+    float pulse = sin(p * 6.2831853 + fx.x * 12.);
+    point.y += .36 + pulse * .08;
+    point.xz += vec2(sin(a * 3.), cos(a * 2.1)) * fx.z * (.75 + pulse * .22);
+    size *= .91 + .13 * pulse;
   } else if (kind < 1.5) {
-    point.y += .48 + p * 2.3;
+    point.y += .18 + min(.3, detail.y * .13) + p * detail.y;
     point.xz += vec2(.7 * p + sin(a) * .28, cos(a * .8) * .45) * fx.z;
-    size *= .55 + p * .95;
+    size *= .45 + p * 1.15;
     opacity *= smoothstep(0., .16, p) * (1. - smoothstep(.62, 1., p));
   } else if (kind < 2.5) {
     point.y += .24 + p * 2.15;
@@ -125,9 +150,11 @@ void main() {
   vec4 view = modelViewMatrix * vec4(point, 1.);
   vAge = p;
   vSeed = fx.x;
-  vOpacity = opacity;
+  // A gentle depth fade matches the scene's existing fog without turning
+  // additive fire into an opaque fog-colored square.
+  vOpacity = opacity * mix(.55, 1., exp(-pow(max(0., -view.z) * .021, 2.)));
   gl_Position = projectionMatrix * view;
-  gl_PointSize = clamp(size * viewportHeight * .5 * projectionMatrix[1][1] / max(1., -view.z), 1., 72.);
+  gl_PointSize = clamp(size * viewportHeight * .5 * projectionMatrix[1][1] / max(1., -view.z), 1., pointLimit);
   if (vOpacity < .001 || view.z > -.1) {
     gl_Position = vec4(2., 2., 2., 1.);
     gl_PointSize = 1.;
@@ -142,7 +169,12 @@ uniform vec3 tint;
 varying float vAge;
 varying float vSeed;
 varying float vOpacity;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Polynomial hash avoids four transcendental evaluations per noise octave.
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * .1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3. - 2. * f);
@@ -152,7 +184,7 @@ float noise(vec2 p) {
 void main() {
   vec2 uv = gl_PointCoord;
   vec2 centered = (uv - .5) * 2.;
-  float r = length(centered);
+  float r = length(kind > 3.5 ? centered * vec2(1., 2.25) : centered);
   float alpha;
   vec3 color = tint;
   if (kind < .5) {
@@ -163,11 +195,11 @@ void main() {
     float x = abs(uv.x - .5 + distortion) / width;
     float edge = (1. - smoothstep(.52, 1., x)) * smoothstep(0., .12, y) * (1. - smoothstep(.74, 1., y));
     float core = (1. - smoothstep(.1, .65, x)) * (1. - smoothstep(.15, .68, y));
-    color = mix(tint * 1.45, vec3(1.9, 1.65, 1.15), core);
+    color = mix(tint * 1.5, mix(tint, vec3(1.), .76) * 1.9, core);
     alpha = edge * (.72 + .28 * core);
   } else if (kind < 1.5 || kind > 3.5) {
     // Soft, multi-scale wisps with no hard sprite edges.
-    vec2 p = centered * (kind > 3.5 ? vec2(2.2, 3.6) : vec2(2.8, 2.4));
+    vec2 p = centered * (kind > 3.5 ? vec2(1.9, 4.6) : vec2(2.8, 2.4));
     p += vec2(vSeed * 17., -time * .24);
     float n = noise(p) * .68 + noise(p * 2.1) * .32;
     float falloff = pow(max(0., 1. - r), kind > 3.5 ? 1.5 : 1.15);
@@ -199,11 +231,11 @@ export class OpeningAtmosphere {
   private previousTime: number | null = null;
   private disposed = false;
 
-  constructor(layout: WorldLayout, chapter: Chapter, anchors: readonly FlameAnchor[]) {
+  constructor(layout: WorldLayout, chapter: Chapter, anchors: readonly FlameAnchor[], landmarkAnchors: readonly LandmarkAtmosphereAnchor[] = []) {
     this.group.name = 'opening-atmosphere';
     const profile = PROFILES[chapter.id];
     if (!profile) return;
-    const plan = createAtmospherePlan(layout, anchors);
+    const plan = createAtmospherePlan(layout, anchors, landmarkAnchors);
     const tints = [profile.flame, profile.smoke, profile.flame, profile.dust, profile.haze];
     LAYERS.forEach((name, kind) => {
       const samples = plan[name];
@@ -211,12 +243,12 @@ export class OpeningAtmosphere {
       const geometry = new BufferGeometry();
       geometry.setAttribute('position', new Float32BufferAttribute(samples.flatMap(s => [s.x, s.y, s.z]), 3));
       geometry.setAttribute('fx', new Float32BufferAttribute(samples.flatMap(s => [s.phase, s.size, s.spread, s.rate]), 4));
-      geometry.setAttribute('strength', new Float32BufferAttribute(samples.map(s => s.opacity), 1));
+      geometry.setAttribute('detail', new Float32BufferAttribute(samples.flatMap(s => [s.opacity, s.lift]), 2));
       const counts = [0, 1, 2].map(tier => samples.filter(s => s.tier <= tier).length);
       const translucent = name === 'smoke' || name === 'haze';
       const material = new ShaderMaterial({
         uniforms: { time: { value: 0 }, kind: { value: kind }, tint: { value: new Color(tints[kind]) },
-          viewportHeight: { value: 720 }, focus: { value: new Vector2(layout.spawn.x, layout.spawn.z) } },
+          viewportHeight: { value: 720 }, pointLimit: { value: 64 }, focus: { value: new Vector2(layout.spawn.x, layout.spawn.z) } },
         vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true,
         depthTest: true, depthWrite: false, blending: translucent ? NormalBlending : AdditiveBlending,
       });
@@ -242,6 +274,7 @@ export class OpeningAtmosphere {
       const uniforms = points.material.uniforms;
       uniforms.time.value = motion ? this.elapsed : 0;
       uniforms.viewportHeight.value = viewportHeight;
+      uniforms.pointLimit.value = motion ? [48, 64, 96][tier] : 48;
       uniforms.focus.value.set(x, z);
       const count = counts[motion ? tier : 0];
       if (points.geometry.drawRange.count !== count) points.geometry.setDrawRange(0, count);

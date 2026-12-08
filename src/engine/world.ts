@@ -8,7 +8,7 @@ import { createMaterials, type MaterialSet } from './materials';
 import { hash3, meshVoxels, VoxelVolume } from './voxel';
 import { chamferedCell, dressedSlab } from './geometry';
 import { RealmLandmarks } from './world-landmarks';
-import { OpeningAtmosphere, type AtmosphereQuality } from './atmosphere';
+import { OpeningAtmosphere, type AtmosphereQuality, type LandmarkAtmosphereAnchor } from './atmosphere';
 
 interface Block {
   x: number; y: number; z: number; sx: number; sy: number; sz: number;
@@ -66,12 +66,14 @@ export class WorldVisual {
     this.buildDecor();
     this.buildShrines();
     this.buildDiscoveries();
+    const landmarkAtmosphere: LandmarkAtmosphereAnchor[] = [];
     this.details = new RealmLandmarks({
       layout, chapter, group: this.group, materials: this.materials,
       geometry: value => this.own(value), material: value => { this.extraMaterials.add(value); return value; },
       block: this.block.bind(this), brazier: this.brazier.bind(this),
+      atmosphere: anchor => landmarkAtmosphere.push(anchor),
     });
-    this.atmosphere = chapter.id < 3 ? new OpeningAtmosphere(layout, chapter, this.lightAnchors.map(anchor => ({ x: anchor.x, y: anchor.y - 0.48, z: anchor.z }))) : null;
+    this.atmosphere = chapter.id < 3 ? new OpeningAtmosphere(layout, chapter, this.lightAnchors.map(anchor => ({ x: anchor.x, y: anchor.y - 0.48, z: anchor.z })), landmarkAtmosphere) : null;
     if (this.atmosphere) this.group.add(this.atmosphere.group);
     this.portalMaterial = new ShaderMaterial({
       uniforms: { time: { value: 0 }, portalStrength: { value: 0.15 }, tint: { value: new Color(chapter.palette.emissive) } },

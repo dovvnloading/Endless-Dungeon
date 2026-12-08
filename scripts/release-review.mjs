@@ -274,9 +274,14 @@ try {
   await page.evaluate(() => { window.__releaseForceFault = true; });
   await page.getByText(/The game could not continue drawing the scene/).waitFor();
   assert.equal(await stored(), goodCheckpoint);
-  const reloaded = page.waitForNavigation({ waitUntil: 'commit', timeout: 30_000 });
-  await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  assert.ok((await reloaded)?.ok(), 'Recovery reload must return a successful HTTP navigation response.');
+  // Same cold-document allowance as navigateDocument; retain the real user
+  // click, successful HTTP response, rendered readiness and checkpoint checks.
+  // Attach both promises immediately so a navigation error is reported normally.
+  const [reloaded] = await Promise.all([
+    page.waitForNavigation({ waitUntil: 'commit', timeout: 90_000 }),
+    page.getByRole('button', { name: 'Try again', exact: true }).click(),
+  ]);
+  assert.ok(reloaded?.ok(), 'Recovery reload must return a successful HTTP navigation response.');
   await waitForGameReady(page);
   assert.equal(await stored(), goodCheckpoint, 'pagehide after a fatal frame must not overwrite the last good checkpoint');
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
