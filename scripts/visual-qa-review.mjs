@@ -114,6 +114,18 @@ try {
     effect.kind = 'shockwave'; effect.delay = 0; effect.remaining = 0.35;
   });
   await rendered(2);
+  const contactCue = await page.evaluate(() => {
+    const { engine, renderer } = window.__ED_DEV__, effect = engine.state.effects[0];
+    // Inspect the live scene, so a correct isolated factory is not enough if
+    // the renderer fails to update the cue when its warning becomes contact.
+    const groups = renderer.scene.children.filter(object => object.isGroup
+      && object.position.x === effect.x && object.position.z === effect.z
+      && object.position.y === 0.06 && object.scale.x === effect.radius);
+    return groups.map(group => ({ outline: group.children[0]?.material?.opacity, fill: group.children[1]?.material?.opacity }));
+  });
+  assert.equal(contactCue.length, 1, 'Exactly one live cue represents the controlled impact');
+  assert.ok(contactCue[0].outline >= 0.85 && contactCue[0].fill >= 0.22, 'Contact must remain readable after its long warning');
+  await record('The live impact cue retains strong outline and fill at contact after its warning');
   await capture('02-annulus-contact', 'The same controlled ring at contact; its committed outer radius and safe hole must not shrink.');
   await page.evaluate(() => {
     const { engine } = window.__ED_DEV__, p = engine.state.player;

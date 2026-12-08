@@ -7,6 +7,7 @@ export interface EffectVisual {
   fillMaterial: MeshBasicMaterial;
   ownedGeometry: BufferGeometry[];
   warningDuration: number;
+  contactDuration: number;
 }
 
 /** Ground cues retain the exact simulation footprint through warning and contact. */
@@ -56,7 +57,12 @@ export class CombatEffectFactory {
       edges.rotation.x = -Math.PI / 2;
       group.add(edges); ownedGeometry.push(edgesGeometry);
     }
-    const visual = { group, material, fillMaterial, ownedGeometry, warningDuration: effect.delay };
+    // Remaining time and delay count down together during a warning. Their
+    // difference preserves the contact phase even when the first rendered frame
+    // arrives after the warning began.
+    const contactDuration = effect.kind === 'telegraph' || effect.kind === 'hazard' || effect.kind === 'shockwave'
+      ? effect.remaining - effect.delay : effect.duration;
+    const visual = { group, material, fillMaterial, ownedGeometry, warningDuration: effect.delay, contactDuration };
     this.update(visual, effect);
     return visual;
   }
@@ -73,7 +79,12 @@ export class CombatEffectFactory {
     visual.material.opacity = warning ? 0.82 : lifetime * 0.9;
     const warningProgress = 1 - Math.max(0, Math.min(1, effect.delay / Math.max(0.001, visual.warningDuration)));
     visual.fillMaterial.opacity = warning ? effect.delay > 0 ? 0.065 + warningProgress * 0.145 : 0.23 : lifetime * 0.11;
-    if (effect.kind === 'shockwave') visual.fillMaterial.opacity = 0.035;
+    if (effect.kind === 'shockwave') {
+      // A long windup must not dilute the strike: fade over contact time alone.
+      const contactLifetime = Math.max(0, Math.min(1, effect.remaining / Math.max(0.01, visual.contactDuration)));
+      visual.material.opacity = contactLifetime * 0.9;
+      visual.fillMaterial.opacity = contactLifetime * 0.23;
+    }
     if (effect.kind === 'slash') { visual.material.opacity = lifetime * 0.75; visual.fillMaterial.opacity = lifetime * 0.14; }
   }
 

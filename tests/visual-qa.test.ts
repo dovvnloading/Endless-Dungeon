@@ -73,6 +73,32 @@ test('warning intensity reaches contact based on its delay, independent of hazar
   factory.disposeVisual(next); factory.dispose();
 });
 
+test('impact stays readable after long windups and fades over its own contact phase', () => {
+  const factory = new CombatEffectFactory();
+  try {
+    const contactDuration = 0.35;
+    for (const delay of [0.25, 1.15, 3]) {
+      // The renderer may see a tell a few simulation ticks after its creation.
+      const elapsed = 0.05;
+      const effect = cue({ duration: delay + contactDuration, remaining: delay + contactDuration - elapsed, delay: delay - elapsed });
+      const visual = factory.create(effect);
+      effect.kind = 'shockwave'; effect.delay = 0; effect.remaining = contactDuration;
+      factory.update(visual, effect);
+      assert.ok(visual.material.opacity >= 0.85, 'contact outline is readable regardless of windup duration');
+      assert.ok(visual.fillMaterial.opacity >= 0.22, 'contact retains its dangerous area fill');
+      const initialOutline = visual.material.opacity, initialFill = visual.fillMaterial.opacity;
+      effect.remaining = contactDuration / 2;
+      factory.update(visual, effect);
+      assert.ok(Math.abs(visual.material.opacity - initialOutline / 2) < 0.00001, 'outline fades over contact lifetime');
+      assert.ok(Math.abs(visual.fillMaterial.opacity - initialFill / 2) < 0.00001, 'fill fades over the same contact lifetime');
+      effect.remaining = 0;
+      factory.update(visual, effect);
+      assert.equal(visual.material.opacity, 0); assert.equal(visual.fillMaterial.opacity, 0);
+      factory.disposeVisual(visual);
+    }
+  } finally { factory.dispose(); }
+});
+
 test('voxel surface grain is continuous in metres and independent of cell resolution', () => {
   for (const cell of [0.25, 0.125]) {
     const mesh = meshVoxels(new VoxelVolume([0, 0, 0], [1, 1, 1], cell).fill(() => true, 1));
