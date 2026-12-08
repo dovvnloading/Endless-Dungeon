@@ -556,6 +556,8 @@ export class DungeonRenderer {
     return result;
   }
 
+  getAtmosphereStats() { return this.world?.atmosphere?.getStats() ?? null; }
+
   getStats(): { calls: number; triangles: number; geometries: number; textures: number } {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, ...this.renderer.info.memory };
   }

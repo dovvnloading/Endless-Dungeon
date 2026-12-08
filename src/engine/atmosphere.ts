@@ -27,6 +27,7 @@ const LAYERS: readonly LayerName[] = ['flame', 'smoke', 'ember', 'dust', 'haze']
 const MAX_BRAZIERS = 96;
 const MAX_ROOMS = 16;
 const MAX_LANDMARK_SOURCES = 24;
+const POINT_LIMITS = [48, 64, 96] as const;
 
 /** Seeded, presentation-only samples. Tiers are ordered so lower quality keeps
  * one flame at every selected fixture rather than removing whole rooms. */
@@ -274,11 +275,21 @@ export class OpeningAtmosphere {
       const uniforms = points.material.uniforms;
       uniforms.time.value = motion ? this.elapsed : 0;
       uniforms.viewportHeight.value = viewportHeight;
-      uniforms.pointLimit.value = motion ? [48, 64, 96][tier] : 48;
+      uniforms.pointLimit.value = motion ? POINT_LIMITS[tier] : POINT_LIMITS[0];
       uniforms.focus.value.set(x, z);
       const count = counts[motion ? tier : 0];
       if (points.geometry.drawRange.count !== count) points.geometry.setDrawRange(0, count);
     }
+  }
+
+  /** Read-only diagnostics for real browser validation; no mutation API. */
+  getStats() {
+    return {
+      time: this.elapsed,
+      layers: this.layers.map(({ name, points }) => ({ name, visible: points.visible,
+        count: points.geometry.drawRange.count, pointLimit: Number(points.material.uniforms.pointLimit.value),
+        shaderTime: Number(points.material.uniforms.time.value) })),
+    };
   }
 
   dispose(): void {

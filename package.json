@@ -19,6 +19,7 @@
     "test:pages": "node scripts/pages-smoke.mjs",
     "test:ui": "node scripts/ui-review.mjs",
     "test:production": "node scripts/production-review.mjs",
+    "test:atmosphere": "node scripts/atmosphere-review.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
