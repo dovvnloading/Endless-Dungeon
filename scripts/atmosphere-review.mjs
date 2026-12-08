@@ -3,14 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './browser-launch.mjs';
-import { captureCompositorFrame } from './browser-frame-capture.mjs';
 import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const directory = new URL('../artifacts/atmosphere-review/', import.meta.url);
 const reportFile = new URL('report.json', directory);
 await mkdir(directory, { recursive: true });
-const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and fresh native Chromium compositor frames. Captures retain ordinary browser timing, the full 1280x720 viewport and JPEG quality 86. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
+const report = { passed: false, startedAt: new Date().toISOString(), method: 'Production browser build, valid ordinary-action campaign fixtures, real Continue and settings input, read-only FX diagnostics and native screenshots. SwiftShader is not a target-GPU benchmark.', checks: [], captures: [], stages: [], errors: [], warnings: [] };
 const persist = () => writeFile(reportFile, JSON.stringify(report, null, 2));
 const record = async name => { report.checks.push(name); await persist(); console.log('PASS', name); };
 async function timed(name, operation) {
@@ -50,6 +49,46 @@ let browser;
 let context;
 let page;
 
+async function graphicsDiagnostics() {
+  const started = performance.now();
+  let session;
+  let finished = false;
+  let timer;
+  const query = (async () => {
+    const client = await browser.newBrowserCDPSession();
+    if (finished) { void client.detach().catch(() => {}); return; }
+    session = client;
+    const { gpu } = await client.send('SystemInfo.getInfo');
+    return { devices: gpu.devices, featureStatus: gpu.featureStatus, auxAttributes: gpu.auxAttributes };
+  })();
+  try {
+    report.graphics = await Promise.race([
+      query,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Graphics diagnostics query exceeded 4500ms.')), 4_500); }),
+    ]);
+  } catch (error) {
+    report.graphics = { failure: String(error) };
+    report.warnings.push('Optional graphics diagnostics unavailable: ' + String(error));
+  } finally {
+    finished = true;
+    clearTimeout(timer);
+    if (session) {
+      try {
+        await Promise.race([
+          session.detach(),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Graphics diagnostics exceeded its 5000ms cleanup deadline.')), Math.max(0, 5_000 - (performance.now() - started))); }),
+        ]);
+      } catch (error) {
+        report.graphics.detachFailure = String(error);
+        report.warnings.push('Optional graphics diagnostics cleanup: ' + String(error));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  await persist();
+}
+
 const snapshot = async () => {
   const state = await page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
   // Keep the last successful read in the report. A stalled graphics process
@@ -67,17 +106,11 @@ async function capture(name) {
   await timed(`Capture ${file}`, async () => {
     report.captureAttempt = { file, viewport: page.viewportSize(), state: await snapshot() };
     await persist();
-    let frame;
-    try {
-      frame = await captureCompositorFrame(page, { width: 1280, height: 720, quality: 86, timeout: 90_000 });
-    } catch (error) {
-      report.captureAttempt.diagnostics = error.captureDiagnostics;
-      throw error;
-    }
-    const { bytes, ...captureDetails } = frame;
-    await writeFile(new URL(file, directory), bytes);
-    report.captureAttempt.capture = captureDetails;
-    report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), capture: captureDetails });
+    const captureStart = performance.now();
+    await page.screenshot({ path: fileURLToPath(new URL(file, directory)), type: 'jpeg', quality: 86, timeout: 90_000 });
+    const screenshotMs = Math.round(performance.now() - captureStart);
+    report.captureAttempt.screenshotMs = screenshotMs;
+    report.captures.push({ file, viewport: page.viewportSize(), state: await snapshot(), screenshotMs });
   });
 }
 async function restore(fixture) {
@@ -130,6 +163,7 @@ try {
   browser = await launchBrowser();
   report.browser = browser.version();
   await restore(chapters[0]);
+  await graphicsDiagnostics();
   const high = await snapshot();
   assertLayers(high, 96);
   await capture('01-last-hearth-high');
