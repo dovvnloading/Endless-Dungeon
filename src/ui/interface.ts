@@ -1,6 +1,6 @@
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, RELIC_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
-import { salvageValue } from '../game/progression';
+import { salvageValue, skillCooldown } from '../game/progression';
 import type { GameEvent, GameState, Item } from '../game/types';
 import type { CheckpointInspection, CheckpointResult, PreparedCheckpoint } from '../platform/checkpoint-files';
 import { crest, icon, type IconName } from './icons';
@@ -21,6 +21,8 @@ export interface CheckpointSummary {
   chapter: number;
   level: number;
   memories: number;
+  memoryIds: readonly string[];
+  bossDefeated: boolean;
   completed: boolean;
 }
 
@@ -95,6 +97,7 @@ export class GameUI {
   private resumeOnClose = false;
   private previousFocus: HTMLElement | null = null;
   private hasSave = false;
+  private sessionOnlyCheckpoint = false;
   private settingsValue: Settings;
   private selectedItem: string | null = null;
   private selectedChapter = 0;
@@ -124,7 +127,7 @@ export class GameUI {
   private saveFeedback: CheckpointResult | null = null;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly nodes = new Map<string, HTMLElement>();
-  private readonly skillNodes = new Map<string, { slot: HTMLElement; overlay: HTMLElement; seconds: HTMLElement }>();
+  private readonly skillNodes = new Map<string, { slot: HTMLElement; overlay: HTMLElement; seconds: HTMLElement; details: HTMLElement; status: HTMLElement }>();
   private readonly onClickBound = (event: MouseEvent) => this.onClick(event);
   private readonly onInputBound = (event: Event) => this.onSettingInput(event);
   private readonly onKeyBound = (event: KeyboardEvent) => this.trapFocus(event);
@@ -151,6 +154,8 @@ export class GameUI {
         slot,
         overlay: slot.querySelector<HTMLElement>('.ed-skill-cooldown')!,
         seconds: slot.querySelector<HTMLElement>('.ed-skill-seconds')!,
+        details: slot.querySelector<HTMLElement>('[data-skill-details]')!,
+        status: slot.querySelector<HTMLElement>('[data-skill-status]')!,
       });
     });
     this.applyPresentationSettings();
@@ -170,8 +175,17 @@ export class GameUI {
 
   setCheckpointSummary(summary: CheckpointSummary | null): void {
     this.checkpointSummary = summary ? {
-      chapter: summary.chapter, level: summary.level, memories: summary.memories, completed: summary.completed,
+      chapter: summary.chapter, level: summary.level, memories: summary.memories,
+      memoryIds: [...summary.memoryIds], bossDefeated: summary.bossDefeated, completed: summary.completed,
     } : null;
+  }
+
+  /** The title can inspect validated history without loading or changing a run. */
+  private get chronicleProgress(): { chapter: number; memoryIds: readonly string[]; currentComplete: boolean } {
+    const checkpoint = this.state?.phase === 'menu' && this.hasSave ? this.checkpointSummary : null;
+    return checkpoint
+      ? { chapter: checkpoint.chapter, memoryIds: checkpoint.memoryIds, currentComplete: checkpoint.bossDefeated }
+      : { chapter: this.state?.chapter ?? 0, memoryIds: this.state?.discovery.memoryIds ?? [], currentComplete: this.state?.objective.bossDefeated ?? false };
   }
 
   setHasSave(value: boolean): void {
@@ -182,6 +196,8 @@ export class GameUI {
     this.node('continue').classList.toggle('ed-primary', value);
     this.root.querySelector('[data-action="start"]')?.classList.toggle('ed-primary', !value);
   }
+
+  setSessionOnlyCheckpoint(value: boolean): void { this.sessionOnlyCheckpoint = value; }
 
   update(state: GameState, delta: number): void {
     this.state = state;
@@ -220,9 +236,9 @@ export class GameUI {
     const menuChapter = checkpoint ? CHAPTERS[checkpoint.chapter]! : CHAPTERS[0]!;
     this.text('menu-location-current', menuChapter.numeral);
     this.text('menu-location-name', menuChapter.title);
-    this.text('menu-location-eyebrow', checkpoint ? checkpoint.completed ? 'DESCENT COMPLETE' : 'YOUR CHECKPOINT' : 'THE FIRST THRESHOLD');
-    this.text('menu-checkpoint-detail', checkpoint ? `Level ${checkpoint.level} · ${checkpoint.memories} memories recovered` : 'Begin at the Last Hearth');
-    this.text('continue-detail', checkpoint ? `${menuChapter.title} · Level ${checkpoint.level}` : 'Return to your last checkpoint');
+    this.text('menu-location-eyebrow', checkpoint ? this.sessionOnlyCheckpoint ? 'SESSION CHECKPOINT' : checkpoint.completed ? 'DESCENT COMPLETE' : 'YOUR CHECKPOINT' : 'THE FIRST THRESHOLD');
+    this.text('menu-checkpoint-detail', checkpoint ? `Level ${checkpoint.level} · ${checkpoint.memories} ${checkpoint.memories === 1 ? 'memory' : 'memories'} recovered${this.sessionOnlyCheckpoint ? ' · Download before closing this tab' : ''}` : 'Begin at the Last Hearth');
+    this.text('continue-detail', checkpoint ? `${menuChapter.title} · Level ${checkpoint.level}${this.sessionOnlyCheckpoint ? ' · Session only' : ''}` : 'Return to your last checkpoint');
     this.node('menu-seals').querySelectorAll<HTMLElement>('[data-seal]').forEach((mark) => {
       const index = Number(mark.dataset.seal);
       mark.classList.toggle('ed-seal-recovered', Boolean(checkpoint && (index < checkpoint.chapter || checkpoint.completed)));
@@ -272,9 +288,19 @@ export class GameUI {
       const remaining = player.cooldowns[skill.id];
       const nodes = this.skillNodes.get(skill.id);
       if (!nodes) continue;
-      const { slot, overlay, seconds } = nodes;
-      overlay.style.transform = `scaleY(${Math.min(1, remaining / Math.max(0.01, skill.cooldown))})`;
-      slot.classList.toggle('ed-skill-unavailable', remaining > 0 || player.mana < skill.cost || (skill.id === 'potion' && player.potions < 1));
+      const { slot, overlay, seconds, details, status } = nodes;
+      const cooldown = skillCooldown(player, skill.id);
+      const statusText = remaining > 0 ? `Ready in ${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`
+        : player.mana < skill.cost ? `Requires ${skill.cost} ember`
+        : skill.id === 'potion' && player.potions < 1 ? 'No flasks remaining'
+        : skill.id === 'potion' && player.hp >= player.maxHp ? 'Life is full'
+        : 'Ready';
+      overlay.style.transform = `scaleY(${Math.min(1, remaining / Math.max(0.01, cooldown))})`;
+      slot.classList.toggle('ed-skill-unavailable', statusText !== 'Ready');
+      const detailText = `${skill.cost ? `${skill.cost} EMBER · ` : ''}${Math.round(cooldown * 100) / 100}s COOLDOWN`;
+      if (details.textContent !== detailText) details.textContent = detailText;
+      if (status.textContent !== statusText) status.textContent = statusText;
+      slot.setAttribute('aria-label', `${skill.name}. ${skill.key}. ${skill.description} ${statusText}. ${detailText.toLowerCase()}.`);
       seconds.textContent = remaining > 0.1 ? (remaining > 1 ? Math.ceil(remaining).toString() : remaining.toFixed(1)) : '';
     }
     const boss = state.enemies.find((enemy) => enemy.boss && enemy.hp > 0);
@@ -339,7 +365,9 @@ export class GameUI {
     this.actions.onPanelChanged?.(null);
     if (resume && this.state?.phase === 'paused') this.actions.resume();
     this.resumeOnClose = false;
-    if (this.previousFocus && this.canFocus(this.previousFocus)) this.previousFocus.focus({ preventScroll: true });
+    // Resuming returns focus to the world through the app action. Restoring a
+    // HUD button here would turn the next Space dodge into a button activation.
+    if (this.state?.phase !== 'playing' && this.previousFocus && this.canFocus(this.previousFocus)) this.previousFocus.focus({ preventScroll: true });
     this.previousFocus = null;
   }
 
@@ -374,7 +402,7 @@ export class GameUI {
   }
 
   openMemory(id: string): void {
-    if (!this.state?.discovery.memoryIds.includes(id)) return;
+    if (!this.chronicleProgress.memoryIds.includes(id)) return;
     this.journalView = 'memories';
     this.selectedMemory = id;
     this.openPanel('journal');
@@ -506,7 +534,7 @@ export class GameUI {
     if (panel === 'inventory') this.openedEquipment = true;
     if (panel === 'talents') this.openedTalents = true;
     this.panelSignature = '';
-    if (panel === 'journal') this.selectedChapter = this.state?.chapter ?? 0;
+    if (panel === 'journal') this.selectedChapter = this.chronicleProgress.chapter;
     this.node('dialog-layer').hidden = false;
     this.root.classList.add('ed-panel-open');
     this.syncInputIsolation();
@@ -713,12 +741,13 @@ export class GameUI {
   }
 
   private journal(): string {
-    const memories = this.state?.discovery.memoryIds.length ?? 0;
+    const memories = this.chronicleProgress.memoryIds.length;
     return `<nav class="ed-journal-views" aria-label="Chronicle sections"><button class="ed-journal-view${this.journalView === 'chapters' ? ' ed-selected' : ''}" data-action="journal-view" data-id="chapters" data-focus-key="journal-chapters" aria-pressed="${this.journalView === 'chapters'}">${icon('map')} The seven chapters</button><button class="ed-journal-view${this.journalView === 'memories' ? ' ed-selected' : ''}" data-action="journal-view" data-id="memories" data-focus-key="journal-memories" aria-pressed="${this.journalView === 'memories'}">${icon('memory')} Recovered memories <span>${memories}</span></button></nav>${this.journalView === 'memories' ? this.memoryJournal() : this.chapterJournal()}`;
   }
 
   private memoryJournal(): string {
-    const collected = MEMORIES.filter((memory) => this.state?.discovery.memoryIds.includes(memory.id));
+    const memoryIds = this.chronicleProgress.memoryIds;
+    const collected = MEMORIES.filter((memory) => memoryIds.includes(memory.id));
     const selected = collected.find((memory) => memory.id === this.selectedMemory) ?? collected.at(-1);
     this.selectedMemory = selected?.id ?? null;
     if (!selected) return `<div class="ed-memory-empty">${icon('memory')}<div class="ed-eyebrow">THE WALLS REMEMBER</div><h3>Fragments of Vesper</h3><p>Look for the parchment sigil along the cathedral route.<br>Approach a memory and press <kbd>E</kbd> to recover it.</p><p class="ed-footnote">Recovered words remain in this Chronicle as you descend.<br>Reading is always your choice, and the game pauses while this panel is open.</p></div>`;
@@ -732,13 +761,15 @@ export class GameUI {
   }
 
   private chapterJournal(): string {
-    const current = this.state?.chapter ?? 0;
+    const progress = this.chronicleProgress;
+    const current = progress.chapter;
     const chapter = CHAPTERS[this.selectedChapter]!;
     const seen = this.selectedChapter <= current;
-    const completed = this.selectedChapter < current || (this.state?.phase === 'victory' && this.selectedChapter === 6);
+    const currentComplete = progress.currentComplete;
+    const completed = this.selectedChapter < current || (this.selectedChapter === current && currentComplete);
     const memories = MEMORIES.filter((memory) => memory.chapter === this.selectedChapter);
-    const recovered = memories.filter((memory) => this.state?.discovery.memoryIds.includes(memory.id));
-    return `<div class="ed-journal-layout"><nav class="ed-chapter-list" aria-label="Campaign chapters">${CHAPTERS.map((entry, index) => `<button class="ed-chapter-tab${index === this.selectedChapter ? ' ed-selected' : ''}${index > current ? ' ed-uncharted' : ''}" data-action="chapter" data-id="${index}" data-focus-key="chapter-${index}" aria-pressed="${index === this.selectedChapter}"><span class="ed-chapter-roman">${entry.numeral}</span><span><small>${index < current ? 'SEAL RECOVERED' : index === current ? 'CURRENT CHAPTER' : 'BEYOND THE VEIL'}</small><strong>${escape(entry.title)}</strong></span>${icon(index < current ? 'check' : index === current ? 'chevron' : 'lock')}</button>`).join('')}</nav><article class="ed-chapter-page" style="--chapter-accent:${escape(chapter.accent)}"><div class="ed-journal-emblem">${crest}<span>${chapter.numeral}</span></div><div class="ed-eyebrow">CHAPTER ${chapter.numeral} · ${completed ? 'REMEMBERED' : seen ? 'THE CURRENT DESCENT' : 'UNCHARTED'}</div><h3>${escape(chapter.title)}</h3><div class="ed-journal-subtitle">${escape(chapter.subtitle)}</div><p class="ed-chapter-description">${escape(chapter.description)}</p><blockquote>${escape(completed ? chapter.revelation : chapter.intro)}</blockquote><div class="ed-chapter-guardian">${icon(seen ? 'skull' : 'lock')}<div><small>GUARDIAN OF THE SEAL</small><strong>${seen ? escape(chapter.bossName) : 'A presence yet unknown'}</strong></div></div>${seen && memories.length ? `<div class="ed-chapter-discoveries">${icon('memory')}<span>${recovered.length} / ${memories.length} memories recovered</span>${recovered[0] ? `<button class="ed-text-button" data-action="read-memory" data-id="${escape(recovered[0].id)}" data-focus-key="read-chapter-memory">Read ${icon('arrow')}</button>` : ''}</div>` : ''}<p class="ed-footnote">${completed ? 'The recovered seal remembers what the city tried to forget.' : seen ? 'Bind the three ward-seals, confront the guardian, and find the descent gate.' : 'Continue the descent to uncover this chapter and its guardian.'}</p></article></div>`;
+    const recovered = memories.filter((memory) => progress.memoryIds.includes(memory.id));
+    return `<div class="ed-journal-layout"><nav class="ed-chapter-list" aria-label="Campaign chapters">${CHAPTERS.map((entry, index) => `<button class="ed-chapter-tab${index === this.selectedChapter ? ' ed-selected' : ''}${index > current ? ' ed-uncharted' : ''}" data-action="chapter" data-id="${index}" data-focus-key="chapter-${index}" aria-pressed="${index === this.selectedChapter}"><span class="ed-chapter-roman">${entry.numeral}</span><span><small>${index < current || (index === current && currentComplete) ? 'SEAL RECOVERED' : index === current ? 'CURRENT CHAPTER' : 'BEYOND THE VEIL'}</small><strong>${escape(entry.title)}</strong></span>${icon(index < current || (index === current && currentComplete) ? 'check' : index === current ? 'chevron' : 'lock')}</button>`).join('')}</nav><article class="ed-chapter-page" style="--chapter-accent:${escape(chapter.accent)}"><div class="ed-journal-emblem">${crest}<span>${chapter.numeral}</span></div><div class="ed-eyebrow">CHAPTER ${chapter.numeral} · ${completed ? 'REMEMBERED' : seen ? 'THE CURRENT DESCENT' : 'UNCHARTED'}</div><h3>${escape(chapter.title)}</h3><div class="ed-journal-subtitle">${escape(chapter.subtitle)}</div><p class="ed-chapter-description">${escape(chapter.description)}</p><blockquote>${escape(completed ? chapter.revelation : chapter.intro)}</blockquote><div class="ed-chapter-guardian">${icon(seen ? 'skull' : 'lock')}<div><small>GUARDIAN OF THE SEAL</small><strong>${seen ? escape(chapter.bossName) : 'A presence yet unknown'}</strong></div></div>${seen && memories.length ? `<div class="ed-chapter-discoveries">${icon('memory')}<span>${recovered.length} / ${memories.length} memories recovered</span>${recovered[0] ? `<button class="ed-text-button" data-action="read-memory" data-id="${escape(recovered[0].id)}" data-focus-key="read-chapter-memory">Read ${icon('arrow')}</button>` : ''}</div>` : ''}<p class="ed-footnote">${completed ? 'The recovered seal remembers what the city tried to forget.' : seen ? 'Bind the three ward-seals, confront the guardian, and find the descent gate.' : 'Continue the descent to uncover this chapter and its guardian.'}</p></article></div>`;
   }
 
   private settingsPanel(): string {
@@ -782,7 +813,7 @@ export class GameUI {
   private savesPanel(): string {
     const canExport = this.hasSave || (this.state !== null && this.state.phase !== 'menu');
     const pending = this.pendingImport;
-    return `<p class="ed-save-intro">Your descent is kept in this browser. A save file lets you bring it to another browser or to the online game. There is no account or cloud synchronization.</p>
+    return `<p class="ed-save-intro">${this.sessionOnlyCheckpoint ? '<strong>Browser storage is unavailable. This checkpoint is kept for this session only. Download a save before reloading or closing this tab.</strong>' : 'Your descent is kept in this browser.'} A save file lets you bring it to another browser or to the online game. There is no account or cloud synchronization.</p>
       <div class="ed-save-options"><section class="ed-save-option"><div class="ed-save-option-heading">${icon('ash')}<h3>Keep a copy</h3></div><p>Download your equipment, collected memories, and checkpoint before moving to another browser or replacing a descent.</p><button class="ed-button" data-action="export-save" data-focus-key="export-save" ${canExport ? '' : 'disabled'}>Download save ${icon('arrow')}</button>${canExport ? '' : '<small>Begin a descent or import a save first.</small>'}</section>
       <section class="ed-save-option"><div class="ed-save-option-heading">${icon('home')}<h3>Bring a descent here</h3></div><p id="ed-save-file-help">Choose a checkpoint JSON file. You can review its progress before replacing anything.</p><label class="ed-save-file-label" for="ed-save-file">Choose save file</label><input id="ed-save-file" type="file" accept=".json,application/json" data-save-import data-focus-key="save-file" aria-describedby="ed-save-file-help"/></section></div>
       ${this.importLoading ? '<p class="ed-save-feedback" role="status">Reading checkpoint…</p>' : ''}
@@ -1115,7 +1146,7 @@ export class GameUI {
         <aside class="ed-menu-location"><div class="ed-menu-location-heading"><span class="ed-menu-location-number" data-node="menu-location-current">I</span><div><span data-node="menu-location-eyebrow">THE FIRST THRESHOLD</span><strong data-node="menu-location-name">The Ashen Threshold</strong><p data-node="menu-checkpoint-detail">Begin at the Last Hearth</p></div></div><div class="ed-menu-seals" data-node="menu-seals" aria-label="The seven chapters">${CHAPTERS.map((entry, index) => `<span data-seal="${index}" title="Chapter ${entry.numeral}: ${escape(entry.title)}">${entry.numeral}</span>`).join('')}</div></aside>
         <footer class="ed-menu-footer"><span>SEVEN SEALS. ONE LAST FIRE.</span><span>Keep a copy of your descent in Save files.</span></footer>
       </section>
-      <section class="ed-hud" data-node="hud" aria-label="Game interface" hidden><div class="ed-hud-left"><div class="ed-character-badge">${icon('sigil')}<div><span>ASHWARDEN</span><strong>LEVEL <b data-node="level">01</b></strong></div><div class="ed-hud-tools"><button class="ed-icon-button" data-action="inventory" aria-label="Equipment (I)" title="Equipment · I">${icon('bag')}<span class="ed-tool-name">Equipment</span><kbd>I</kbd></button><button class="ed-icon-button" data-action="talents" aria-label="Talents (T)" title="Talents · T">${icon('sigil')}<span class="ed-tool-name">Talents</span><kbd>T</kbd><span class="ed-button-badge" data-node="talent-count" hidden></span></button><button class="ed-icon-button" data-action="journal" aria-label="Chronicle (J)" title="Chronicle · J">${icon('book')}<span class="ed-tool-name">Chronicle</span><kbd>J</kbd></button></div></div><div class="ed-location-heading"><span data-node="chapter-number">CHAPTER I</span><h2 data-node="chapter-name">The Ashen Threshold</h2><p data-node="chapter-subtitle"></p></div><div class="ed-objective" data-node="objective"><div class="ed-objective-mark" data-node="objective-icon">${icon('sigil')}</div><div><strong data-node="objective-title">Kindle the three ward-seals</strong><p data-node="objective-copy">Clear their guardians. Bind each seal with E.</p><span class="ed-objective-progress" data-node="objective-seals"><i></i><span data-node="seals">0 / 3</span> WARD-SEALS BOUND</span></div></div><div class="ed-exploration-progress"><div data-node="optional-objective">${icon('cache')}<span><small>OPTIONAL</small><strong data-node="optional-progress"></strong></span></div><button data-action="memories" aria-label="Open recovered memories">${icon('memory')}<span data-node="memory-progress"></span>${icon('chevron')}</button></div></div><div class="ed-hud-right"><div class="ed-map-frame"><span class="ed-map-north">N</span><canvas class="ed-map" data-node="map" width="260" height="260" aria-label="Map showing rooms, ward-seals, nearby enemies, and your position"></canvas><span class="ed-map-caption">${icon('compass')}<span data-node="map-location">The descent</span></span><div class="ed-map-legend"><span>${icon('sigil')} Ward</span><span>${icon('cache')} Cache</span><span>${icon('memory')} Memory</span></div></div><button class="ed-pause-button" data-action="pause" aria-label="Pause (Escape)">${icon('pause')}<kbd>ESC</kbd></button></div><div class="ed-boss" data-node="boss" hidden><span data-node="boss-title"></span><h3 data-node="boss-name"></h3><div class="ed-boss-hp" data-node="boss-hp" role="meter"><i data-node="boss-fill"></i></div><b>${icon('spark')}</b></div><div class="ed-elite" data-node="elite" hidden><span data-node="elite-title">ELITE THREAT</span><h3 data-node="elite-name"></h3><div data-node="elite-hp" class="ed-elite-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i data-node="elite-fill"></i></div></div><div class="ed-area-arrival" data-node="arrival" role="status" aria-live="polite" aria-atomic="true" hidden><span data-node="arrival-chapter"></span><h2 data-node="arrival-title"></h2><div class="ed-arrival-rule">${icon('spark')}</div><p data-node="arrival-subtitle"></p></div><div class="ed-context-prompt" data-node="interaction" hidden><kbd>E</kbd><div><strong data-node="interaction-text"></strong><small data-node="interaction-detail"></small></div></div><aside class="ed-controls-hint" data-node="controls-hint" aria-label="Contextual field guide"><button data-action="dismiss-hint" aria-label="Dismiss field guide">${icon('close')}</button><span class="ed-hint-eyebrow">${icon('compass')} FIELD NOTES</span><strong data-node="hint-title"></strong><p data-node="hint-copy"></p></aside><div class="ed-action-bar"><div class="ed-orb ed-health" data-node="hp-orb" role="meter"><div class="ed-orb-frame"><div class="ed-orb-bowl"><div class="ed-orb-liquid" data-node="hp-fill"></div></div><div class="ed-orb-shine"></div><div class="ed-orb-values"><strong data-node="hp">100</strong><span data-node="hp-max">/ 100</span></div></div><span class="ed-orb-label">VITALITY</span></div><div class="ed-skills-wrap"><div class="ed-skill-row">${SKILLS.map((skill) => `<div class="ed-skill-slot" data-skill="${skill.id}" tabindex="0" role="img" aria-label="${escape(skill.name)}. ${escape(skill.key)}. ${escape(skill.description)}" title="${escape(skill.name)} · ${escape(skill.key)}\n${escape(skill.description)}${skill.cost ? `\n${skill.cost} ember` : ''}"><div class="ed-skill-cooldown"></div><div class="ed-skill-icon">${icon(skillIcons[skill.id]!)}</div><span class="ed-skill-seconds"></span><span class="ed-skill-name">${({ attack: 'Cleave', lance: 'Lance', nova: 'Nova', dodge: 'Ashstep', potion: 'Flask' })[skill.id]}</span><kbd>${escape(skill.key)}</kbd>${skill.id === 'potion' ? '<span class="ed-flask-count" data-node="flasks">3</span>' : ''}<span class="ed-skill-tooltip"><strong>${escape(skill.name)}</strong><span>${escape(skill.description)}</span>${skill.cost ? `<small>${skill.cost} EMBER · ${skill.cooldown}s COOLDOWN</small>` : ''}</span></div>`).join('')}</div><div class="ed-xp-track" data-node="xp-track" role="meter" aria-label="Experience"><span data-node="xp-fill"></span></div><span class="ed-skill-bar-caption">${icon('keyboard')} Abilities · aim in the world</span></div><div class="ed-orb ed-mana" data-node="mana-orb" role="meter"><div class="ed-orb-frame"><div class="ed-orb-bowl"><div class="ed-orb-liquid" data-node="mana-fill"></div></div><div class="ed-orb-shine"></div><div class="ed-orb-values"><strong data-node="mana">100</strong><span data-node="mana-max">/ 100</span></div></div><span class="ed-orb-label">EMBER</span></div></div></section>
+      <section class="ed-hud" data-node="hud" aria-label="Game interface" hidden><div class="ed-hud-left"><div class="ed-character-badge">${icon('sigil')}<div><span>ASHWARDEN</span><strong>LEVEL <b data-node="level">01</b></strong></div><div class="ed-hud-tools"><button class="ed-icon-button" data-action="inventory" aria-label="Equipment (I)" title="Equipment · I">${icon('bag')}<span class="ed-tool-name">Equipment</span><kbd>I</kbd></button><button class="ed-icon-button" data-action="talents" aria-label="Talents (T)" title="Talents · T">${icon('sigil')}<span class="ed-tool-name">Talents</span><kbd>T</kbd><span class="ed-button-badge" data-node="talent-count" hidden></span></button><button class="ed-icon-button" data-action="journal" aria-label="Chronicle (J)" title="Chronicle · J">${icon('book')}<span class="ed-tool-name">Chronicle</span><kbd>J</kbd></button></div></div><div class="ed-location-heading"><span data-node="chapter-number">CHAPTER I</span><h2 data-node="chapter-name">The Ashen Threshold</h2><p data-node="chapter-subtitle"></p></div><div class="ed-objective" data-node="objective"><div class="ed-objective-mark" data-node="objective-icon">${icon('sigil')}</div><div><strong data-node="objective-title">Kindle the three ward-seals</strong><p data-node="objective-copy">Clear their guardians. Bind each seal with E.</p><span class="ed-objective-progress" data-node="objective-seals"><i></i><span data-node="seals">0 / 3</span> WARD-SEALS BOUND</span></div></div><div class="ed-exploration-progress"><div data-node="optional-objective">${icon('cache')}<span><small>OPTIONAL</small><strong data-node="optional-progress"></strong></span></div><button data-action="memories" aria-label="Open recovered memories">${icon('memory')}<span data-node="memory-progress"></span>${icon('chevron')}</button></div></div><div class="ed-hud-right"><div class="ed-map-frame"><span class="ed-map-north">N</span><canvas class="ed-map" data-node="map" width="260" height="260" aria-label="Map showing rooms, ward-seals, nearby enemies, and your position"></canvas><span class="ed-map-caption">${icon('compass')}<span data-node="map-location">The descent</span></span><div class="ed-map-legend"><span>${icon('sigil')} Ward</span><span>${icon('cache')} Cache</span><span>${icon('memory')} Memory</span></div></div><button class="ed-pause-button" data-action="pause" aria-label="Pause (Escape)">${icon('pause')}<kbd>ESC</kbd></button></div><div class="ed-boss" data-node="boss" hidden><span data-node="boss-title"></span><h3 data-node="boss-name"></h3><div class="ed-boss-hp" data-node="boss-hp" role="meter"><i data-node="boss-fill"></i></div><b>${icon('spark')}</b></div><div class="ed-elite" data-node="elite" hidden><span data-node="elite-title">ELITE THREAT</span><h3 data-node="elite-name"></h3><div data-node="elite-hp" class="ed-elite-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i data-node="elite-fill"></i></div></div><div class="ed-area-arrival" data-node="arrival" role="status" aria-live="polite" aria-atomic="true" hidden><span data-node="arrival-chapter"></span><h2 data-node="arrival-title"></h2><div class="ed-arrival-rule">${icon('spark')}</div><p data-node="arrival-subtitle"></p></div><div class="ed-context-prompt" data-node="interaction" hidden><kbd>E</kbd><div><strong data-node="interaction-text"></strong><small data-node="interaction-detail"></small></div></div><aside class="ed-controls-hint" data-node="controls-hint" aria-label="Contextual field guide"><button data-action="dismiss-hint" aria-label="Dismiss field guide">${icon('close')}</button><span class="ed-hint-eyebrow">${icon('compass')} FIELD NOTES</span><strong data-node="hint-title"></strong><p data-node="hint-copy"></p></aside><div class="ed-action-bar"><div class="ed-orb ed-health" data-node="hp-orb" role="meter"><div class="ed-orb-frame"><div class="ed-orb-bowl"><div class="ed-orb-liquid" data-node="hp-fill"></div></div><div class="ed-orb-shine"></div><div class="ed-orb-values"><strong data-node="hp">100</strong><span data-node="hp-max">/ 100</span></div></div><span class="ed-orb-label">VITALITY</span></div><div class="ed-skills-wrap"><div class="ed-skill-row">${SKILLS.map((skill) => `<div class="ed-skill-slot" data-skill="${skill.id}" tabindex="0" role="img" aria-label="${escape(skill.name)}. ${escape(skill.key)}. ${escape(skill.description)}" title="${escape(skill.name)} · ${escape(skill.key)}\n${escape(skill.description)}${skill.cost ? `\n${skill.cost} ember` : ''}"><div class="ed-skill-cooldown"></div><div class="ed-skill-icon">${icon(skillIcons[skill.id]!)}</div><span class="ed-skill-seconds"></span><span class="ed-skill-name">${({ attack: 'Cleave', lance: 'Lance', nova: 'Nova', dodge: 'Ashstep', potion: 'Flask' })[skill.id]}</span><kbd>${escape(skill.key)}</kbd>${skill.id === 'potion' ? '<span class="ed-flask-count" data-node="flasks">3</span>' : ''}<span class="ed-skill-tooltip"><strong>${escape(skill.name)}</strong><span>${escape(skill.description)}</span><small data-skill-details>${skill.cost ? `${skill.cost} EMBER · ` : ''}${skill.cooldown}s COOLDOWN</small><small data-skill-status>Ready</small></span></div>`).join('')}</div><div class="ed-xp-track" data-node="xp-track" role="meter" aria-label="Experience"><span data-node="xp-fill"></span></div><span class="ed-skill-bar-caption">${icon('keyboard')} Abilities · aim in the world</span></div><div class="ed-orb ed-mana" data-node="mana-orb" role="meter"><div class="ed-orb-frame"><div class="ed-orb-bowl"><div class="ed-orb-liquid" data-node="mana-fill"></div></div><div class="ed-orb-shine"></div><div class="ed-orb-values"><strong data-node="mana">100</strong><span data-node="mana-max">/ 100</span></div></div><span class="ed-orb-label">EMBER</span></div></div></section>
       <div class="ed-world-numbers" data-node="numbers" aria-hidden="true"></div><div class="ed-toasts" data-node="toasts" role="status" aria-live="polite" aria-atomic="false"></div><div class="ed-outcome" data-node="outcome" hidden></div><div class="ed-dialog-layer" data-node="dialog-layer" hidden><section class="ed-dialog" data-node="dialog" role="dialog" aria-modal="true" aria-labelledby="ed-dialog-title"></section></div>`;
   }
 }

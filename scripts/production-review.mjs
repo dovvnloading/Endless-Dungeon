@@ -133,8 +133,8 @@ try {
   await waitForGameReady(page);
   assert.equal((await snapshot()).phase, 'menu');
   await page.getByRole('heading', { name: 'The Hollow Crown', exact: true, level: 1 }).waitFor();
-  assert.match(await page.locator('.ed-build-label').textContent(), /0\.3/);
-  record('Production application initializes with the expected version and real read-only diagnostics');
+  assert.equal(await page.locator('.ed-build-label').textContent(), 'Single player · Keyboard & mouse');
+  record('Production application initializes with its expected title, supported controls, and real read-only diagnostics');
   if (!targeted) {
     await capture('title-high');
     record('Fresh High title initializes at 1440×900 with production-pass identity');
@@ -157,9 +157,12 @@ try {
     await waitState(() => document.querySelector('[data-node=interaction-text]').textContent === 'Remember');
     await capture('hearth-memory-prompt');
     await page.keyboard.press('KeyE');
+    const readMemory = page.locator('.ed-memory-toast [data-action=read-memory]');
+    // Focus keeps the timed toast available while software rendering processes the checks.
+    await readMemory.focus();
     await waitState(() => document.querySelector('[data-node=memory-progress]').textContent.startsWith('1 /'));
     assert.equal((await snapshot()).phase, 'playing');
-    await page.locator('.ed-memory-toast [data-action=read-memory]').click();
+    await readMemory.press('Enter');
     assert.equal((await snapshot()).phase, 'paused');
     assert.equal(await page.locator('[data-memory-title]').textContent(), 'The Last Hearth');
     const paused = (await snapshot()).time;
@@ -292,7 +295,15 @@ try {
   await waitForGameReady(page);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'victory');
+  // Continue restores state immediately; the outcome deliberately receives focus
+  // on its next animation frame. Require that visible control, within the same
+  // bounded UI deadline, before evaluating the focus contract.
+  await waitState(() => {
+    const target = document.querySelector('[data-node="outcome"] [data-action="quit"]');
+    return target instanceof HTMLElement && target.getClientRects().length > 0 && document.activeElement === target;
+  });
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'quit');
+  report.completedReload = { state: await snapshot(), focusedAction: await page.evaluate(() => document.activeElement.dataset.action) };
   record('Protected new-descent cancellation and full page reload retain the completed save');
   assert.deepEqual(report.errors, []);
   report.passed = true;

@@ -17,7 +17,7 @@ const fixtureSave = JSON.parse(fixture.save);
 await mkdir(output, { recursive: true });
 const report = {
   passed: false, status: 'running', checks: [], captures: [], errors: [], warnings: [],
-  method: 'Native production-browser PNGs and ordinary keyboard/mouse input. A fresh session and an explicitly constructed, validated level-2 checkpoint with twelve starter items (one given a rare test rarity), two memories, and one talent point. Fixture progress is not an earned playthrough. Diagnostics are read-only.',
+  method: 'Native production-browser PNGs and ordinary keyboard/mouse input. A fresh session, an explicitly constructed, validated level-2 checkpoint with twelve starter items (one given a rare test rarity), two memories, and one talent point, and a separate validated Chapter III history fixture. Fixture progress is not an earned playthrough. Diagnostics are read-only.',
   environment: 'Headless Chromium / SwiftShader; functional and visual evidence, not a hardware GPU benchmark or comprehensive accessibility certification.',
   appBuild: (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')).match(/assets\/(index-[^"]+\.js)/)?.[1],
 };
@@ -156,6 +156,30 @@ try {
   record('a fresh title prioritizes Begin; keyboard activation starts a real descent and saves it');
   await fresh.close();
 
+  const archiveContext = await newContext(fixture.archive.save);
+  await open(archiveContext);
+  await assertTitle(true);
+  const titleState = await snapshot();
+  await page.locator('[data-node="menu"] [data-action="journal"]').click();
+  await assertPanel('Chronicle');
+  assert.equal(await page.locator('.ed-chapter-tab[aria-pressed="true"]').getAttribute('data-id'), String(fixture.archive.chapter));
+  assert.match(await page.locator('.ed-chapter-tab[aria-pressed="true"]').textContent(), /SEAL RECOVERED/);
+  assert.match(await page.locator('.ed-chapter-page .ed-eyebrow').textContent(), /REMEMBERED/);
+  assert.equal(await page.locator('.ed-chapter-page blockquote').textContent(), fixture.archive.revelation);
+  await page.locator('[data-action="journal-view"][data-id="memories"]').click();
+  assert.equal(await page.locator('.ed-memory-entry').count(), fixture.archive.memories.length);
+  const latestMemory = fixture.archive.memories.at(-1);
+  await page.locator(`[data-action="memory"][data-id="${latestMemory.id}"]`).click();
+  assert.equal(await page.locator('[data-memory-title]').textContent(), latestMemory.title);
+  await capture('checkpoint-chronicle-before-continue-1440');
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), saveKey), fixture.archive.save, 'reading saved history must never rewrite its checkpoint');
+  const afterTitleReading = await snapshot();
+  assert.equal(afterTitleReading.phase, 'menu');
+  assert.equal(afterTitleReading.chapter, titleState.chapter);
+  assert.equal(afterTitleReading.time, titleState.time);
+  record('the title Chronicle reads saved later-chapter seals and memories without loading gameplay or changing the checkpoint');
+  await archiveContext.close();
+
   const context = await newContext(fixture.save);
   await open(context);
   assert.equal(await page.evaluate(key => localStorage.getItem(key), saveKey), fixture.save);
@@ -177,6 +201,10 @@ try {
     await capture(`hud-${viewport.width}`);
   }
   record('combat instruments expose authoritative life and ember values and fit all three desktop sizes');
+  assert.equal(await page.locator('[data-skill="potion"]').evaluate(node => node.classList.contains('ed-skill-unavailable')), true);
+  assert.equal(await page.locator('[data-skill="potion"] [data-skill-status]').textContent(), 'Life is full');
+  assert.match(await page.locator('[data-skill="potion"]').getAttribute('aria-label'), /Life is full/);
+  record('a full-life flask is visibly unavailable and explains its actual condition in the tooltip and accessible name');
 
   await page.setViewportSize(viewports[1]);
   await page.keyboard.press('Escape');
@@ -313,7 +341,7 @@ try {
   assert.equal(await page.locator('.ed-talent-card').count(), 9);
   for (const choice of await page.locator('.ed-talent-card').all()) await assertFullyVisible(choice, 'complete talent choice at 1440');
   await waitState(() => document.activeElement?.dataset.action === 'talent' && !document.activeElement.disabled);
-  const talentId = await page.evaluate(() => document.activeElement.dataset.id);
+  const talentId = 'afterimage';
   await capture('talents-1440');
   await page.setViewportSize(viewports[0]);
   await assertPanel('Talents');
@@ -381,6 +409,21 @@ try {
   assert.equal((await saved()).player.inventory.find(item => item.id === sabre).locked, true);
   assert.equal((await saved()).player.talents[talentId], 1);
   record('120% HUD fits 1280; settings, keyboard-equipped item, protection, and last-point talent survive reload and Continue');
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  const dodge = page.locator('[data-skill="dodge"]');
+  assert.equal(await dodge.locator('[data-skill-details]').textContent(), '1.4s COOLDOWN');
+  await page.keyboard.press('Space');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.dodge > 0
+    && parseFloat(document.querySelector('[data-skill="dodge"] .ed-skill-cooldown').style.transform.slice(7)) > 0);
+  const cooldownPresentation = await page.evaluate(() => ({
+    remaining: window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.dodge,
+    fill: parseFloat(document.querySelector('[data-skill="dodge"] .ed-skill-cooldown').style.transform.slice(7)),
+    description: document.querySelector('[data-skill="dodge"]').getAttribute('aria-label'),
+  }));
+  assert.ok(Math.abs(cooldownPresentation.fill - cooldownPresentation.remaining / (1.55 * 0.9)) < 0.05, 'Ashstep mask must use the actual Afterimage cooldown rather than its untalented duration');
+  assert.match(cooldownPresentation.description, /Ready in [\d.]+s/);
+  record('Afterimage updates the live Ashstep cooldown tooltip, mask, and remaining-time description');
   assert.deepEqual(report.errors, []);
   record('no browser exceptions or console errors throughout the UI review');
   report.passed = true;

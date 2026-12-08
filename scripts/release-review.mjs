@@ -20,6 +20,7 @@ const expectedFaults = [];
 let browser;
 let page;
 let fatalRecovery;
+let fatalTimings;
 let failureDiagnostics;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
@@ -218,6 +219,27 @@ try {
   await emergency.saveAs(new URL('checkpoint-storage-unavailable.json', evidence).pathname);
   assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 2);
   record('unavailable browser storage still permits play and portable save recovery with an explicit warning');
+  await page.locator('[data-node="dialog"] [data-action="close"]').click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save & return to title', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
+  assert.equal(await stored(), null);
+  assert.equal(await page.getByRole('button', { name: 'Continue your descent', exact: true }).isVisible(), true);
+  assert.match(await page.locator('[data-node="continue-detail"]').textContent(), /Session only/);
+  await saveFiles();
+  assert.match(await page.locator('.ed-save-intro').textContent(), /Download a save before reloading or closing this tab/);
+  const titleDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download save', exact: true }).click();
+  await (await titleDownload).saveAs(new URL('checkpoint-session-title.json', evidence).pathname);
+  const recoveredAtTitle = JSON.parse(await readFile(new URL('checkpoint-session-title.json', evidence), 'utf8'));
+  assert.deepEqual(recoveredAtTitle.player.inventory, payload.player.inventory);
+  assert.deepEqual(recoveredAtTitle.discovery, payload.discovery);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  assert.equal((await snapshot()).chapter, payload.chapter);
+  assert.equal(await stored(), null, 'session recovery must not pretend that browser storage succeeded');
+  record('returning to title with unavailable storage retains a labeled session checkpoint, downloadable save, and working Continue');
   await unavailableContext.close();
 
   const unsupportedContext = await makeContext();
@@ -258,8 +280,10 @@ try {
   const midRunFailureContext = await makeContext();
   await midRunFailureContext.addInitScript(({ key, value }) => {
     if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    window.__releaseFaultTimings = {};
     const recordTeardown = operation => {
       if (!window.__releaseFaultThrown || window.__releaseTeardown) return;
+      window.__releaseFaultTimings.teardownStartedAt = performance.now();
       const recovery = document.querySelector('.fatal-message');
       const button = recovery?.querySelector('button');
       const bounds = recovery?.getBoundingClientRect();
@@ -296,6 +320,7 @@ try {
     WebGL2RenderingContext.prototype.drawElements = function (...args) {
       if (window.__releaseForceFault) {
         window.__releaseFaultThrown = true;
+        window.__releaseFaultTimings.thrownAt = performance.now();
         throw new Error('Deliberate release-test mid-run render fault');
       }
       return original.apply(this, args);
@@ -306,11 +331,24 @@ try {
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(time => window.__ENDLESS_DUNGEON__.snapshot().time > time + 0.15, payload.time);
   const goodCheckpoint = await stored();
-  await page.evaluate(() => { window.__releaseForceFault = true; });
-  await page.getByText(/The game could not continue drawing the scene/).waitFor();
+  // Frame delivery and recovery visibility are separate gates. A busy software
+  // GPU can delay the next draw after the fault is armed; do not spend the
+  // recovery locator's deadline waiting for that draw to occur.
+  await Promise.all([
+    page.waitForEvent('console', {
+      predicate: message => message.type() === 'error' && /Game frame failed:.*Deliberate release-test mid-run render fault/s.test(message.text()),
+      timeout: 45_000,
+    }),
+    page.evaluate(() => {
+      window.__releaseFaultTimings.requestedAt = performance.now();
+      window.__releaseForceFault = true;
+    }),
+  ]);
+  await page.getByText(/The game could not continue drawing the scene/).waitFor({ timeout: 30_000 });
   assert.equal(await stored(), goodCheckpoint);
   await page.locator('#world-canvas').waitFor({ state: 'detached', timeout: 30_000 });
   fatalRecovery = await page.evaluate(() => window.__releaseTeardown);
+  fatalTimings = await page.evaluate(() => ({ ...window.__releaseFaultTimings, recoveryVerifiedAt: performance.now() }));
   assert.deepEqual(fatalRecovery, { operation: 'loseContext', recoveryVisible: true, recoveryFocused: true }, 'Fatal GPU teardown must begin with context release after the recovery screen is visible and focused.');
   record('fatal recovery is visible and focused before native GPU teardown, which removes the failed canvas');
   // Same cold-document allowance as navigateDocument; retain the real user
@@ -329,7 +367,7 @@ try {
   await midRunFailureContext.close();
 
   assert.deepEqual(errors, [], `Unexpected runtime errors: ${errors.join('\n')}`);
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, fatalRecovery, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, fatalRecovery, fatalTimings, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
 } catch (error) {
   // Preserve partial teardown evidence even when disposal never reaches the
   // canvas-removal assertion. A blocked page must not delay failure reporting.
@@ -350,6 +388,7 @@ try {
           try { gameState = window.__ENDLESS_DUNGEON__?.snapshot(); } catch (error) { snapshotError = String(error); }
           return {
             nativeTeardown: window.__releaseTeardown ?? null,
+            faultTimings: { ...window.__releaseFaultTimings, observedAt: performance.now() },
             faultThrown: Boolean(window.__releaseFaultThrown),
             canvasConnected: Boolean(canvas?.isConnected),
             recoveryVisible: Boolean(bounds?.width && bounds?.height),
@@ -368,7 +407,7 @@ try {
     }
   }
   if (page && !page.isClosed()) await page.screenshot({ path: new URL('release-failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, failureDiagnostics, failure: String(error), serverOutput }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, fatalTimings, failureDiagnostics, failure: String(error), serverOutput }, null, 2));
   throw error;
 } finally {
   await browser?.close();

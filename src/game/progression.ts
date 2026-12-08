@@ -1,7 +1,15 @@
 import { clamp, Random } from '../core/math';
-import { STARTER_WEAPON } from './content';
+import { SKILLS, STARTER_WEAPON } from './content';
 import { rollStarterItem } from './starter-items';
-import type { Item, ItemSlot, ItemStats, Player, Rarity, RelicPowerId } from './types';
+import type { Item, ItemSlot, ItemStats, Player, Rarity, RelicPowerId, SkillId } from './types';
+
+const skillDefinitions = new Map(SKILLS.map(skill => [skill.id, skill]));
+
+/** Combat and its cooldown instruments use the same talent-adjusted duration. */
+export function skillCooldown(player: Pick<Player, 'talents'>, id: SkillId): number {
+  const base = skillDefinitions.get(id)!.cooldown;
+  return id === 'dodge' ? base * (1 - (player.talents.afterimage ?? 0) * 0.1) : base;
+}
 
 export function xpRequired(level: number): number { return Math.round(70 + level * 28 + level * level * 5); }
 export function createPlayer(): Player {

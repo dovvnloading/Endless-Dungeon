@@ -55,6 +55,9 @@ async function boot(): Promise<void> {
   let contextLost = false;
   let frameFailed = false;
   let saveWarningShown = false;
+  let settingsWarningShown = false;
+  let sessionCheckpoint: string | null = null;
+  let sessionCheckpointOnly = false;
   let userStarted = false;
   let raf = 0;
   let fatalCleanupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -81,15 +84,25 @@ async function boot(): Promise<void> {
     }
   });
 
+  // Persisted checkpoints can change in another tab. Prefer storage unless a
+  // failed write left this session with newer progress that storage never kept.
+  const availableCheckpoint = (): string | null => sessionCheckpointOnly
+    ? sessionCheckpoint : readStorage(SAVE_KEY) ?? sessionCheckpoint;
+
   const save = (): void => {
     if (frameFailed || !userStarted || engine.state.phase === 'menu') return;
-    const success = writeStorage(SAVE_KEY, engine.serialize());
-    if (success) {
-      ui.setHasSave(true);
-      ui.setCheckpointSummary({ chapter: engine.state.chapter, level: engine.state.player.level,
-        memories: engine.state.discovery.memoryIds.length, completed: engine.state.phase === 'victory' });
+    sessionCheckpoint = engine.serialize();
+    const success = writeStorage(SAVE_KEY, sessionCheckpoint);
+    sessionCheckpointOnly = !success;
+    ui.setHasSave(true);
+    ui.setSessionOnlyCheckpoint(!success);
+    ui.setCheckpointSummary({ chapter: engine.state.chapter, level: engine.state.player.level,
+      memories: engine.state.discovery.memoryIds.length, memoryIds: engine.state.discovery.memoryIds,
+      bossDefeated: engine.state.objective.bossDefeated, completed: engine.state.phase === 'victory' });
+    if (!success && !saveWarningShown) {
+      ui.toast('Browser storage is unavailable. This descent is kept for this session only. Download a save before closing this tab.', 'warning');
+      saveWarningShown = true;
     }
-    else if (!saveWarningShown) { ui.toast('Browser storage is unavailable. You can play, but this descent cannot be saved.', 'warning'); saveWarningShown = true; }
   };
   const refresh = () => ui.update(engine.state, 0);
   const focusWorld = () => { input?.clear(); if (engine.state.phase === 'playing') renderer.canvas.focus({ preventScroll: true }); };
@@ -97,9 +110,9 @@ async function boot(): Promise<void> {
     start: () => { void audio.unlock(); input?.clear(); engine.startNew(); userStarted = true; save(); refresh(); focusWorld(); },
     continue: () => {
       void audio.unlock();
-      const stored = readStorage(SAVE_KEY);
-      if (stored && engine.loadSave(stored)) { userStarted = true; input?.clear(); refresh(); focusWorld(); }
-      else { ui.toast('This checkpoint could not be read. Begin a new descent to start safely.', 'warning'); ui.setHasSave(false); ui.setCheckpointSummary(null); }
+      const stored = availableCheckpoint();
+      if (stored && engine.loadSave(stored)) { sessionCheckpoint = stored; userStarted = true; input?.clear(); refresh(); focusWorld(); }
+      else { sessionCheckpoint = null; sessionCheckpointOnly = false; ui.toast('This checkpoint could not be read. Begin a new descent to start safely.', 'warning'); ui.setHasSave(false); ui.setSessionOnlyCheckpoint(false); ui.setCheckpointSummary(null); }
     },
     pause: () => { engine.pause(); input?.clear(); save(); audio.setActive(false); refresh(); },
     resume: () => {
@@ -111,7 +124,7 @@ async function boot(): Promise<void> {
     advance: () => { engine.advanceChapter(); input?.clear(); save(); refresh(); focusWorld(); },
     quit: () => { save(); input?.clear(); engine.pause(); engine.state.phase = 'menu'; audio.setActive(false); refresh(); },
     exportSave: () => {
-      const source = userStarted && engine.state.phase !== 'menu' ? engine.serialize() : readStorage(SAVE_KEY);
+      const source = userStarted && engine.state.phase !== 'menu' ? engine.serialize() : availableCheckpoint();
       if (!source) return { ok: false, message: 'Begin a descent before downloading a save.' };
       const inspected = prepareCheckpoint(source);
       if (!inspected.ok) return inspected;
@@ -133,13 +146,15 @@ async function boot(): Promise<void> {
       if (!engine.loadSave(serialized)) return { ok: false, message: 'This checkpoint could not be restored. Your current descent has not been changed.' };
       userStarted = true;
       input?.clear(); ui.closePanel(false); void audio.unlock();
-      const stored = writeStorage(SAVE_KEY, engine.serialize());
-      if (stored) {
-        ui.setHasSave(true);
-        ui.setCheckpointSummary({ chapter: engine.state.chapter, level: engine.state.player.level,
-          memories: engine.state.discovery.memoryIds.length, completed: engine.state.phase === 'victory' });
-      }
-      else saveWarningShown = true;
+      sessionCheckpoint = engine.serialize();
+      const stored = writeStorage(SAVE_KEY, sessionCheckpoint);
+      sessionCheckpointOnly = !stored;
+      ui.setHasSave(true);
+      ui.setSessionOnlyCheckpoint(!stored);
+      ui.setCheckpointSummary({ chapter: engine.state.chapter, level: engine.state.player.level,
+        memories: engine.state.discovery.memoryIds.length, memoryIds: engine.state.discovery.memoryIds,
+        bossDefeated: engine.state.objective.bossDefeated, completed: engine.state.phase === 'victory' });
+      if (!stored) saveWarningShown = true;
       refresh(); focusWorld();
       const result = {
         ok: true,
@@ -158,14 +173,16 @@ async function boot(): Promise<void> {
       Object.assign(settings, value);
       if (renderChanged) renderer.setSettings(value);
       audio.setVolume(value.volume); void audio.unlock();
-      if (!writeStorage(SETTINGS_KEY, JSON.stringify(value)) && !saveWarningShown) {
-        ui.toast('Settings apply for this session; browser storage is unavailable.', 'warning'); saveWarningShown = true;
+      if (!writeStorage(SETTINGS_KEY, JSON.stringify(value)) && !settingsWarningShown) {
+        ui.toast('Settings apply for this session; browser storage is unavailable.', 'warning'); settingsWarningShown = true;
       }
     },
     onPanelChanged: () => { input?.clear(); audio.ui(); },
   }, settings);
   const savedCheckpoint = readStorage(SAVE_KEY);
   const inspectedCheckpoint = savedCheckpoint ? prepareCheckpoint(savedCheckpoint) : null;
+  // Preserve legacy provenance so Continue still performs and saves migration.
+  sessionCheckpoint = inspectedCheckpoint?.ok ? savedCheckpoint : null;
   ui.setHasSave(inspectedCheckpoint?.ok === true);
   ui.setCheckpointSummary(inspectedCheckpoint?.ok ? inspectedCheckpoint.checkpoint : null);
   refresh();

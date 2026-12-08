@@ -20,6 +20,7 @@
     "test:ui": "node scripts/ui-review.mjs",
     "test:production": "node scripts/production-review.mjs",
     "test:atmosphere": "node scripts/atmosphere-review.mjs",
+    "test:visual": "node scripts/visual-qa-review.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

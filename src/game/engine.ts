@@ -1,7 +1,7 @@
 import { angleDifference, clamp, distance, Random, TAU } from '../core/math';
 import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkable } from '../core/navigation';
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
-import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, xpRequired } from './progression';
+import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
@@ -199,10 +199,12 @@ export class GameEngine {
     }
     this.echoes = this.echoes.filter(echo => echo.delay > 0);
     this.updatePending(dt);
-    this.updateEnemies(dt);
-    this.updateProjectiles(dt);
-    this.updateEffects(dt);
-    this.collectLoot(1.65);
+    // A lethal contact is a terminal transition for this step. In particular, friendly
+    // projectiles or trails must not award a healing kill after the death event.
+    if (state.phase === 'playing') this.updateEnemies(dt);
+    if (state.phase === 'playing') this.updateProjectiles(dt);
+    if (state.phase === 'playing') this.updateEffects(dt);
+    if (state.phase === 'playing') this.collectLoot(1.65);
     state.enemies = state.enemies.filter(enemy => enemy.hp > 0);
     state.projectiles = state.projectiles.filter(projectile => projectile.life > 0);
     state.effects = state.effects.filter(effect => effect.remaining > 0);
@@ -249,7 +251,7 @@ export class GameEngine {
   private cleave(): void {
     const player = this.state.player;
     if (player.cooldowns.attack > 0 || player.attackTimer > 0.27) return;
-    player.cooldowns.attack = 0.48;
+    player.cooldowns.attack = skillCooldown(player, 'attack');
     player.attackTimer = 0.44;
     player.lastAction = 'attack';
     this.pendingCleave = { delay: 0.12, angle: player.angle };
@@ -258,12 +260,10 @@ export class GameEngine {
 
   private resolveCleave(angle: number): void {
     const player = this.state.player;
-    this.effect('slash', player, 2.55, 0.24, 0xecc48a, { angle, arc: Math.PI * 0.88 });
+    const slash = this.effect('slash', player, 2.55, 0.24, 0xecc48a, { angle, arc: 2.3 });
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0) continue;
-      const d = distance(player.x, player.z, enemy.x, enemy.z);
-      if (d > 2.55 + enemy.radius || (d > 0.8 && Math.abs(angleDifference(Math.atan2(enemy.x - player.x, enemy.z - player.z), angle)) > 1.15)) continue;
-      if (!hasLineOfSight(this.state.world, player, enemy, 0.1)) continue;
+      if (!this.inEffect(slash, enemy, enemy.radius)) continue;
       this.damageEnemy(enemy, player.damage, 'attack');
       player.mana = Math.min(player.maxMana, player.mana + 3);
       if (!enemy.boss) enemy.stun = Math.max(enemy.stun, 0.11);
@@ -273,7 +273,10 @@ export class GameEngine {
   private castLance(): void {
     const player = this.state.player;
     if (player.cooldowns.lance > 0 || player.mana < 15) return;
-    player.mana -= 15; player.cooldowns.lance = 1.05; player.attackTimer = 0.25;
+    // Spells accept input immediately and replace the sword pose. Cancel its
+    // unfinished contact as dodge does, rather than leaving an invisible strike.
+    this.pendingCleave = null;
+    player.mana -= 15; player.cooldowns.lance = skillCooldown(player, 'lance'); player.attackTimer = 0.25;
     player.lastAction = 'lance';
     const damage = player.damage * 1.75 * (1 + (player.talents.conflagration ?? 0) * 0.12);
     const chained = hasRelicPower(player, 'lance-chain');
@@ -285,7 +288,8 @@ export class GameEngine {
   private castNova(): void {
     const player = this.state.player;
     if (player.cooldowns.nova > 0 || player.mana < 28) return;
-    player.mana -= 28; player.cooldowns.nova = 6.8; player.attackTimer = 0.36;
+    this.pendingCleave = null;
+    player.mana -= 28; player.cooldowns.nova = skillCooldown(player, 'nova'); player.attackTimer = 0.36;
     player.lastAction = 'nova';
     const rank = player.talents.conflagration ?? 0;
     const radius = 4.2 + rank * 0.25;
@@ -312,7 +316,7 @@ export class GameEngine {
     this.dodgeVector = movement > 0.1 ? { x: input.moveX / movement, z: input.moveZ / movement } : { x: Math.sin(player.angle), z: Math.cos(player.angle) };
     player.dodgeTimer = 0.32; player.invulnerable = 0.28;
     player.lastAction = 'dodge';
-    player.cooldowns.dodge = 1.55 * (1 - (player.talents.afterimage ?? 0) * 0.1);
+    player.cooldowns.dodge = skillCooldown(player, 'dodge');
     player.attackTimer = 0; this.pendingCleave = null;
     this.effect('dodge', player, 0.8, 0.4, 0xb6c9cd);
     if (hasRelicPower(player, 'ember-trail')) { this.trailPatches = 6; this.leaveEmberTrail(); this.emit({ type: 'relic', kind: 'ember-trail', x: player.x, z: player.z }); }
@@ -327,7 +331,7 @@ export class GameEngine {
   private usePotion(): void {
     const player = this.state.player;
     if (player.cooldowns.potion > 0 || player.potions <= 0 || player.hp >= player.maxHp) return;
-    player.potions--; player.cooldowns.potion = 3;
+    player.potions--; player.cooldowns.potion = skillCooldown(player, 'potion');
     player.lastAction = 'potion';
     player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.6);
     this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
@@ -366,13 +370,19 @@ export class GameEngine {
   private updateEnemies(dt: number): void {
     const player = this.state.player;
     for (const enemy of this.state.enemies) {
+      if (this.state.phase !== 'playing') break;
       if (enemy.hp <= 0) continue;
       enemy.cooldown = Math.max(0, enemy.cooldown - dt);
       enemy.hurtTimer = Math.max(0, enemy.hurtTimer - dt);
       enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
       enemy.windup = Math.max(0, enemy.windup - dt);
       enemy.stun = Math.max(0, enemy.stun - dt);
-      if (enemy.stun > 0) { enemy.mode = 'stunned'; continue; }
+      if (enemy.stun > 0) {
+        // Strong stagger interrupts a committed charge; it must not resume without
+        // a fresh tell when the stun pose ends. Light sword flinches retain recovery.
+        if (enemy.stun > 0.3) this.charges.delete(enemy.id);
+        enemy.mode = 'stunned'; continue;
+      }
       const charge = this.charges.get(enemy.id);
       if (charge) {
         const point = moveWithCollision(this.state.world, enemy, charge.vx * dt, charge.vz * dt, enemy.radius);
@@ -456,6 +466,7 @@ export class GameEngine {
 
   private updatePending(dt: number): void {
     for (const action of this.pendingActions) {
+      if (this.state.phase !== 'playing') break;
       action.delay -= dt;
       const enemy = this.state.enemies.find(entry => entry.id === action.sourceId && entry.hp > 0);
       if (!enemy || enemy.stun > 0.3) { action.delay = -1; continue; }
@@ -463,10 +474,8 @@ export class GameEngine {
       enemy.attackTimer = 0.35;
       if (action.type === 'melee') {
         const player = this.state.player;
-        const d = distance(player.x, player.z, enemy.x, enemy.z);
-        const angle = Math.atan2(player.x - enemy.x, player.z - enemy.z);
-        this.effect('slash', enemy, 1.65, 0.25, 0xe29a82, { angle: action.angle, arc: Math.PI * 0.95 });
-        if (d < 1.65 + player.radius && Math.abs(angleDifference(angle, action.angle)) < 1.5 && hasLineOfSight(this.state.world, enemy, player, 0.1)) this.damagePlayer(action.damage, 'melee');
+        const slash = this.effect('slash', enemy, 1.65, 0.25, 0xe29a82, { angle: action.angle, arc: Math.PI * 0.95 });
+        if (this.inEffect(slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
       } else if (action.type === 'shot') {
         const kind: Projectile['kind'] = this.state.chapter === 1 ? 'tide' : this.state.chapter === 4 ? 'thorn' : this.state.chapter > 4 ? 'star' : 'bolt';
         for (let i = 0; i < action.count; i++) {
@@ -580,6 +589,7 @@ export class GameEngine {
 
   private updateProjectiles(dt: number): void {
     for (const projectile of this.state.projectiles) {
+      if (this.state.phase !== 'playing') break;
       if (projectile.life <= 0) continue;
       projectile.life -= dt;
       const steps = Math.max(1, Math.ceil(Math.hypot(projectile.vx, projectile.vz) * dt / 0.17));
@@ -622,6 +632,7 @@ export class GameEngine {
 
   private updateEffects(dt: number): void {
     for (const effect of this.state.effects) {
+      if (this.state.phase !== 'playing') break;
       effect.remaining -= dt;
       if (effect.remaining <= 0) continue;
       if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
@@ -647,15 +658,27 @@ export class GameEngine {
   private inEffect(effect: AreaEffect, point: Vec2, radius: number): boolean {
     const d = distance(point.x, point.z, effect.x, effect.z);
     if (d > effect.radius + radius || d < Math.max(0, effect.innerRadius - radius)) return false;
-    if (effect.arc < TAU - 0.01 && d > radius) {
+    if (effect.arc < TAU - 0.01) {
       const angle = Math.atan2(point.x - effect.x, point.z - effect.z);
-      if (Math.abs(angleDifference(angle, effect.angle)) > effect.arc / 2 + Math.asin(Math.min(1, radius / d))) return false;
+      if (Math.abs(angleDifference(angle, effect.angle)) > effect.arc / 2) {
+        // Outside the sector angle, the closest point lies on one of its radial
+        // edges. Test the actual segment, including its inner/outer corners: adding
+        // separate angular and radial padding otherwise hits beyond the drawn tell.
+        let touchesEdge = false;
+        for (let side = -1; side <= 1; side += 2) {
+          const edgeAngle = effect.angle + side * effect.arc / 2;
+          const ux = Math.sin(edgeAngle); const uz = Math.cos(edgeAngle);
+          const projection = clamp((point.x - effect.x) * ux + (point.z - effect.z) * uz, effect.innerRadius, effect.radius);
+          if (distance(point.x, point.z, effect.x + ux * projection, effect.z + uz * projection) <= radius) { touchesEdge = true; break; }
+        }
+        if (!touchesEdge) return false;
+      }
     }
     return hasLineOfSight(this.state.world, effect, point, 0.1);
   }
 
   private damageEnemy(enemy: Enemy, raw: number, kind: string): void {
-    if (enemy.hp <= 0) return;
+    if (this.state.phase !== 'playing' || enemy.hp <= 0) return;
     const critical = this.random.chance(this.state.player.critChance);
     const damage = Math.round(raw * (critical ? 1.65 : 1));
     const dealt = Math.min(enemy.hp, damage);
