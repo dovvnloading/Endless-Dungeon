@@ -52,7 +52,7 @@ The complete local `npm run test:e2e` still runs both journeys. CI runs `--basel
 
 ## Inspection follow-up
 
-The selected item now has a visible 96×96 portrait beside its name and rarity, inside the scrollable properties region. Equip, protection and salvage actions remain outside that region so a long description cannot push them out of reach. Older equipment retains its original icon fallback.
+The selected item has a visible portrait beside its name and rarity, inside the scrollable inspection region. The [field-folio UI pass](UI_UX_PASS.md) scales it from 100×100 at compact desktop height to 144×144 on large desktops, and places comparison statistics before flavor text. Equip, protection and salvage actions remain outside that region so a long description cannot push them out of reach. Older equipment retains its original icon fallback.
 
 Critical chance and movement bonuses use fractional percentages in both properties and replacement comparisons: a stored multiplier of `0.025` displays as `2.5%`. Ember regeneration includes `ember/s`; the character sheet uses the same critical-chance precision. The authoritative statistics and balance values are unchanged.
 

@@ -111,14 +111,14 @@ try {
   await upload(legacy);
   await page.locator('.ed-save-preview').waitFor();
   await page.keyboard.press('Escape');
-  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
-  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor();
+  assert.equal((await snapshot()).phase, 'paused');
   await saveFiles();
   assert.equal(await page.locator('.ed-save-preview').count(), 0);
   const afterCancel = JSON.parse(await stored());
   const originalSave = JSON.parse(before);
   for (const key of ['seed', 'chapter', 'player', 'checkpoint', 'discovery']) {
-    assert.deepEqual(afterCancel[key], originalSave[key], `Escape must preserve ${key}; ordinary resumed time may advance`);
+    assert.deepEqual(afterCancel[key], originalSave[key], `Escape must preserve ${key} while returning to Paused`);
   }
   record('legacy preview, Cancel, and Escape require deliberate replacement and clear pending files');
   await sourceContext.close();
@@ -177,7 +177,10 @@ try {
   await page.getByText('Graphics restored. Resume when you are ready.', { exact: true }).waitFor({ timeout: 45_000 });
   assert.equal((await snapshot()).phase, 'paused');
   assert.equal((await snapshot()).time, frozen);
-  assert.equal(await page.getByRole('heading', { name: 'Attunement', exact: true }).isVisible(), true);
+  assert.equal(await page.getByRole('heading', { name: 'Settings', exact: true }).isVisible(), true);
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor();
+  assert.equal((await snapshot()).time, frozen);
   await page.keyboard.press('Escape');
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   record('native graphics loss preserves an open settings panel and stays paused after restoration');

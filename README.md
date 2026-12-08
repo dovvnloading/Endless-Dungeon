@@ -12,17 +12,19 @@ This repository contains the game bible, a custom TypeScript gameplay engine, an
 
 The standing production ambition is AAA care and physically convincing fine-voxel visuals. This remains a developing game with original procedural art, skeletal animation, synthesized audio, and compact encounters. Full authored chapter depth, final character assets, measured hardware performance, and finished photoreal fidelity remain production work.
 
-![The Ashwarden at the cathedral threshold, captured from the actual playable build](docs/media/first-playable.jpg)
+![The Hollow Crown title and checkpoint summary, captured from the production browser build](docs/media/ui-folio-title.png)
 
 See the [game bible](docs/GAME_BIBLE.md), [opening production plan](docs/OPENING_PRODUCTION_PLAN.md), [architecture](docs/ARCHITECTURE.md), and [validation report](docs/VALIDATION.md). The screenshot above is an unmodified runtime capture.
 
-Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg). The v0.3 browser pass adds native captures of [How to play](docs/media/how-to-play-v0_3.png) and [save import](docs/media/save-import-v0_3.jpg).
+Current field-folio interface: [equipment and comparisons](docs/media/ui-folio-equipment.png), [all nine talent choices](docs/media/ui-folio-talents.png), and [Chronicle](docs/media/ui-folio-chronicle.png). See the [UI/UX review record](docs/UI_UX_PASS.md) for the exact implementation, test evidence and fixture context.
+
+The [first playable cathedral capture](docs/media/first-playable.jpg) remains available as earlier runtime evidence. Additional v0.2 runtime views: [title](docs/media/title.jpg), [earned relic equipment](docs/media/equipment.jpg), [Ilyra's opened reliquary](docs/media/reliquary.jpg), and [Bellkeeper combat](docs/media/bellkeeper.jpg). The v0.3 browser pass adds native captures of [How to play](docs/media/how-to-play-v0_3.png) and [save import](docs/media/save-import-v0_3.jpg).
 
 ## Play in your browser
 
 ### [Play The Hollow Crown](https://dovvnloading.github.io/Endless-Dungeon/)
 
-Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings & controls → Rendering quality → Balanced or Low**.
+Open the game in a **desktop browser with WebGL2, a keyboard, and a mouse**. Choose **Begin the descent**, or **Continue your descent** when a validated checkpoint is available. Open **How to play** for the route, controls, and checkpoint rules. No download or account is required. Touch and controller controls are not implemented. If rendering is slow, choose **Settings → Rendering quality → Balanced or Low**.
 
 The title and pause menus provide **Save files** to download or import a checkpoint. Progress is stored locally in that browser; it is not synchronized to an account. Import previews the chapter, level, and discoveries and requires explicit confirmation before replacing a descent.
 
@@ -74,12 +76,14 @@ Use Cleave to control nearby threats, Ember Lance to reach dangerous ranged enem
 | **I** | Inventory and equipment |
 | **T** | Talents |
 | **J** | Chronicle / chapter journal |
-| **Esc** | Pause, close a panel, or return to play |
+| **Esc** | Pause, go back from a nested menu, or close the current folio |
+| **Arrow keys / Home / End** in the pack | Inspect adjacent, first, or last items |
 
-The interface pauses and isolates gameplay input while a blocking panel is open. Use **Save & return to title** in the pause menu to leave a run. Starting a new descent asks for confirmation before replacing an existing checkpoint.
+The interface pauses and isolates gameplay input while a blocking panel is open. Equipment, Talents and Chronicle share direct navigation. **Back / Escape** returns through nested menus; **Close** leaves the panel chain. Use **Save & return to title** in the pause menu to leave a run. Starting a new descent asks for confirmation before replacing an existing checkpoint.
 
 ## What is in this pass
 
+- **The Ashwarden's field folio:** a new iron, bone-paper and copper interface across the title, combat HUD, equipment, talents, Chronicle, settings and recovery screens. Returning players get a primary Continue action with validated checkpoint details. Equipment separates worn gear, the pack and item inspection; comparison statistics precede lore, and keyboard inspection retains usable focus. See the [UI/UX design and review record](docs/UI_UX_PASS.md) for acceptance evidence and boundaries.
 - **Seven connected compact chapters**, each with its own layout configuration, palette, lore, guardian, and progression endpoint.
 - **An expanded opening:** eleven named regions, a safe sanctuary, an optional reliquary route, Sister Ilyra and her retinue, and Bellkeeper patterns with paired tolls, locked sweeps, and staggered strikes.
 - **Fourteen collected memories and seven guarded relic caches**, with physical interaction objects, shared eligibility prompts, persistent discoveries, and a collected-only memory journal.
@@ -149,6 +153,9 @@ npm run test:release
 # Strict static hosting at /Endless-Dungeon/, including assets and reload
 npm run test:pages
 
+# Interface hierarchy, keyboard navigation, and native desktop captures
+npm run test:ui
+
 # Extended visual/discovery/chapter review; exports an earned campaign journey
 # and starts its own production preview on port 4175
 npm run test:production
@@ -171,6 +178,7 @@ On Linux environments that need browser system libraries, use `npx playwright in
 | `npm run test:input` | Real browser click-path, pause, mouse chord, and pointer-release regressions |
 | `npm run test:release` | Save download/import, cross-origin transfer, cancel/reload, and failure recovery |
 | `npm run test:pages` | Serve only `dist/` at the Pages project path and exercise startup, assets, controls, and persistence |
+| `npm run test:ui` | Native title/HUD/equipment captures, compact layout, keyboard inspection, nested navigation, and real talent/save behavior |
 | `npm run test:production` | Extended discovery, relic, options, chapter-rendering and completion review with earned fixtures |
 
 [GitHub Actions](https://github.com/dovvnloading/Endless-Dungeon/actions/workflows/ci.yml) repeats the clean-install checks with Node.js 24, then preserves available browser evidence and the successful build as artifacts. On a `main` push or a manual run on `main`, it packages that same verified `dist/` and deploys it to GitHub Pages. A separate read-only job tests the returned live URL and preserves its evidence; it does not rebuild or republish the game. Pull requests and other branches validate without publishing. Deployment uses the `github-pages` environment and scoped Pages permissions; no personal access token is required. The repository must have **Settings → Pages → Source: GitHub Actions** enabled (configured for this repository). To verify an already deployed site, run `PAGES_URL=https://dovvnloading.github.io/Endless-Dungeon/ npm run test:pages`. Functional headless-browser results are separate from actual GPU performance and human playtesting.

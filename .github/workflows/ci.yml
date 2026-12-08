@@ -118,10 +118,48 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  ui-review:
+    name: Interface and keyboard browser
+    runs-on: ubuntu-24.04
+    # Thirteen native SwiftShader captures plus the real keyboard journey exceeded 20 minutes.
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build the production game
+        run: npm run build
+
+      - name: Install browser and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Review interface, keyboard navigation, and desktop layouts
+        run: npm run test:ui
+
+      - name: Preserve interface browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ui-review-evidence-${{ github.run_id }}
+          path: artifacts/ui-review/
+          if-no-files-found: warn
+          retention-days: 14
+
   deploy:
     name: Publish the playable game
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [validate, starter-visuals]
+    needs: [validate, starter-visuals, ui-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

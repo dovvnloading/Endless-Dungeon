@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { navigateDocument, waitForGameReady } from './browser-ready.mjs';
+import { assertModalFocusLoop } from './ui-browser-helpers.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const targeted = process.argv.includes('--targeted');
@@ -77,7 +79,8 @@ async function openSettings() {
 async function preset(value) {
   await openSettings();
   await page.locator('#ed-quality').selectOption(value);
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   assert.equal((await settings()).quality, value);
   await rendered();
 }
@@ -126,11 +129,11 @@ try {
   page.setDefaultTimeout(45_000);
   page.on('pageerror', error => report.errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') report.errors.push(message.text()); if (message.type() === 'warning') report.warnings.push(message.text()); });
-  await page.goto(base, { waitUntil: 'networkidle' });
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
-  await page.locator('#boot').waitFor({ state: 'detached' });
+  await navigateDocument(page, base);
+  await waitForGameReady(page);
   assert.equal((await snapshot()).phase, 'menu');
-  assert.match(await page.locator('.ed-build-label').textContent(), /0\.2/);
+  await page.getByRole('heading', { name: 'The Hollow Crown', exact: true, level: 1 }).waitFor();
+  assert.match(await page.locator('.ed-build-label').textContent(), /0\.3/);
   record('Production application initializes with the expected version and real read-only diagnostics');
   if (!targeted) {
     await capture('title-high');
@@ -180,7 +183,7 @@ try {
     assert.match(await page.locator('[data-node=optional-progress]').textContent(), /1 \/ 1/);
     assert.match(await page.locator('[data-node=memory-progress]').textContent(), /2 \/ 2/);
     await page.keyboard.press('KeyI');
-    await page.getByRole('heading', { name: 'The Ashwarden', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
     const cacheItem = JSON.parse(opening.save).player.inventory.find(item => item.power === 'nova-echo');
     await page.locator(`[data-action=select-item][data-id="${cacheItem.id}"]`).click();
     assert.match(await page.locator('.ed-relic-power p').textContent(), /Cinder Nova/);
@@ -218,10 +221,8 @@ try {
     assert.equal(preferences.hudScale, 1.2); assert.equal(preferences.cameraZoom, 1.25); assert.equal(preferences.cameraShake, 0); assert.equal(preferences.reducedMotion, true);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await capture('settings-1280');
-    await page.getByRole('button', { name: 'Close panel', exact: true }).focus();
-    await page.keyboard.press('Shift+Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'ed-reduced-motion');
-    await page.keyboard.press('Escape');
+    await assertModalFocusLoop(page);
+    await page.getByRole('button', { name: 'Close panel', exact: true }).click();
     await rendered();
     await capture('hud-zoom-1280');
     await openSettings();
@@ -229,7 +230,7 @@ try {
     await page.locator('#ed-camera-zoom').fill('100');
     await page.locator('#ed-camera-shake').fill('100');
     await page.locator('#ed-reduced-motion').uncheck();
-    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Close panel', exact: true }).click();
     await preset('high');
     await capture('high-after-preset-1280');
     record('1280×720 HUD/zoom/shake/motion controls persist; focus traps and High preset round trip remain functional');
@@ -287,8 +288,8 @@ try {
   await page.getByRole('button', { name: 'Begin a new descent', exact: true }).click();
   await page.getByRole('button', { name: 'Keep my descent', exact: true }).click();
   assert.equal((await snapshot()).phase, 'menu');
-  await page.reload({ waitUntil: 'networkidle' });
-  await waitState(() => window.__ENDLESS_DUNGEON__?.snapshot().frames > 2);
+  await navigateDocument(page);
+  await waitForGameReady(page);
   await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'victory');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'quit');
