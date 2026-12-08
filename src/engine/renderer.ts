@@ -232,6 +232,7 @@ export class DungeonRenderer {
     this.world = new WorldVisual(state.world, CHAPTERS[state.chapter]);
     this.worldReference = state.world;
     this.scene.add(this.world.group);
+    this.dust.visible = !this.world.atmosphere;
     const chapter = CHAPTERS[state.chapter];
     (this.scene.background as Color).setHex(chapter.palette.fog);
     (this.scene.fog as FogExp2).color.setHex(chapter.palette.fog);
@@ -267,7 +268,8 @@ export class DungeonRenderer {
     this.sunlight.position.set(this.target.x - 14, 29, this.target.z - 12);
     this.sunlight.target.position.set(this.target.x, 0, this.target.z);
     this.sunlight.target.updateMatrixWorld();
-    this.world!.update(this.totalTime, motion, this.target.x, this.target.z);
+    this.world!.update(this.totalTime, motion, this.target.x, this.target.z,
+      this.settings.quality, this.height * this.renderer.getPixelRatio(), menu || state.phase === 'playing');
     this.dust.position.set(this.target.x, motion ? Math.sin(this.totalTime * 0.09) * 1.5 : 0, this.target.z);
     this.dust.rotation.y = motion ? this.totalTime * 0.003 : 0;
     this.cursor.visible = !menu && state.phase === 'playing' && this.cursorPoint !== null;

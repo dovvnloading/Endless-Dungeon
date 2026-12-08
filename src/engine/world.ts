@@ -8,6 +8,7 @@ import { createMaterials, type MaterialSet } from './materials';
 import { hash3, meshVoxels, VoxelVolume } from './voxel';
 import { chamferedCell, dressedSlab } from './geometry';
 import { RealmLandmarks } from './world-landmarks';
+import { OpeningAtmosphere, type AtmosphereQuality } from './atmosphere';
 
 interface Block {
   x: number; y: number; z: number; sx: number; sy: number; sz: number;
@@ -48,6 +49,7 @@ export class WorldVisual {
   private readonly relics: Mesh[] = [];
   private readonly crystalGeometry: BufferGeometry;
   private readonly details: RealmLandmarks;
+  readonly atmosphere: OpeningAtmosphere | null;
   private readonly discoveries = new Map<string, { lid?: Group; glow: MeshStandardMaterial; marker: MeshBasicMaterial; opening: number }>();
   private water: Mesh<PlaneGeometry, MeshPhysicalMaterial> | null = null;
   private lastUpdateTime = 0;
@@ -69,6 +71,8 @@ export class WorldVisual {
       geometry: value => this.own(value), material: value => { this.extraMaterials.add(value); return value; },
       block: this.block.bind(this), brazier: this.brazier.bind(this),
     });
+    this.atmosphere = chapter.id < 3 ? new OpeningAtmosphere(layout, chapter, this.lightAnchors.map(anchor => ({ x: anchor.x, y: anchor.y - 0.48, z: anchor.z }))) : null;
+    if (this.atmosphere) this.group.add(this.atmosphere.group);
     this.portalMaterial = new ShaderMaterial({
       uniforms: { time: { value: 0 }, portalStrength: { value: 0.15 }, tint: { value: new Color(chapter.palette.emissive) } },
       vertexShader: PORTAL_VERTEX, fragmentShader: PORTAL_FRAGMENT,
@@ -198,8 +202,10 @@ export class WorldVisual {
     bowl.position.set(x, height, z);
     this.group.add(bowl);
     const core = new Mesh(this.crystalGeometry, this.materials.ember);
-    core.position.set(x, height + 0.28, z);
-    core.scale.set(0.42, 0.48, 0.42);
+    // In the opening, the solid emissive core is a bed of hot coals below the shader flame.
+    core.position.set(x, height + (this.chapter.id < 3 ? 0.14 : 0.28), z);
+    if (this.chapter.id < 3) core.scale.set(0.64, 0.15, 0.64);
+    else core.scale.set(0.42, 0.48, 0.42);
     this.flameMeshes.push(core);
     this.group.add(core);
     this.lightAnchors.push({ x, y: height + 0.6, z, phase: x + z });
@@ -432,7 +438,8 @@ export class WorldVisual {
     this.batches.clear();
   }
 
-  update(time: number, motion: boolean, centerX: number, centerZ: number): void {
+  update(time: number, motion: boolean, centerX: number, centerZ: number, quality: AtmosphereQuality = 'balanced', viewportHeight = 720, active = true): void {
+    this.atmosphere?.update(time, motion, active, centerX, centerZ, quality, viewportHeight);
     const dt = Math.max(0, Math.min(0.1, time - this.lastUpdateTime)); this.lastUpdateTime = time;
     this.details.update(time, motion);
     for (const item of this.layout.interactables) {
@@ -462,12 +469,13 @@ export class WorldVisual {
       light.position.set(anchor.x, anchor.y, anchor.z);
       light.intensity = base * (motion ? 0.93 + Math.sin(time * 7 + anchor.phase) * 0.045 + Math.sin(time * 13.1 + anchor.phase) * 0.025 : 1);
     });
-    this.flameMeshes.forEach((mesh, i) => { if (motion) { mesh.scale.y = 0.48 + Math.sin(time * 9 + i) * 0.08; mesh.rotation.y = time * 1.5 + i; } });
+    if (!this.atmosphere) this.flameMeshes.forEach((mesh, i) => { if (motion) { mesh.scale.y = 0.48 + Math.sin(time * 9 + i) * 0.08; mesh.rotation.y = time * 1.5 + i; } });
     this.relics.forEach((mesh, i) => { if (motion) mesh.rotation.y = time * 0.2 + i; });
   }
 
   dispose(): void {
     this.group.traverse(node => { if (node instanceof InstancedMesh) node.dispose(); });
+    this.atmosphere?.dispose();
     this.materials.dispose();
     for (const material of this.extraMaterials) material.dispose();
     for (const geometry of this.geometries) geometry.dispose();

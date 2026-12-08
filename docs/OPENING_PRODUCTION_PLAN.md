@@ -23,6 +23,16 @@ Author landmarks and dressing around the actual traversable layout: a monumental
 
 New geometry must preserve a clear combat floor. Solid decorations belong outside traversal or correspond to simulation obstacles; small surface debris stays below a foot-obstructing height. Foreground architecture remains cut away. Batching, shared geometry, bounded materials, and disposal remain requirements.
 
+## Opening atmosphere follow-up
+
+The initial-zone environmental FX pass covers Chapters I–III: the Ashen Threshold, the Drowned Archive, and the Cinderworks. The Last Hearth retains restrained warmth; its chapels and processional rooms have cooler wall-side haze and suspended dust. The flooded archive uses cyan spirit-light and damp mist; the furnace uses stronger orange flame, smoke and drifting sparks. Chapter IV onward retains the existing baseline.
+
+Brazier geometry and existing nearby point lights remain the source of the illumination. The emissive solid cores in the first three chapters become low coal beds under animated, tapered flame sprites. Smoke rises and expands from the bowls, sparks fade as they rise, and room-local dust and wall-side haze stay fixed to the architecture rather than following the camera. No environmental FX cause damage or change the collision map. Combat cues retain priority: soft alpha, depth testing, no depth writes, modest opacity and distance fades keep the new effects subordinate to the floor and actors.
+
+The presentation allocates at most five point batches per opening chapter, with bounded seeded samples (96 fixtures and 16 rooms maximum), no particle buffer uploads per frame, and no additional point lights or postprocessing passes. Quality presets change the sample counts; reduced motion keeps a static minimal flame/smoke/haze layer and hides moving dust and embers. The new particle clock freezes in gameplay pause, and the owned buffers and shader materials are disposed on world replacement. The original global dust field is hidden in the affected chapters to avoid duplicate dust.
+
+Structural tests cover determinism, placement, tier counts, pause, reduced motion and disposal. The shader appearance, bloom balance, combat readability and target-hardware cost still require actual browser captures and profiling. This is not a claim of volumetric simulation or completed AAA art acceptance.
+
 ## Character and audio presentation
 
 Replace the common rigid body recipe with distinct sculpted profiles for the Ashwarden, husk, stalker, acolyte, brute, and keeper. Use articulated shoulders, elbows, hips, knees, ankles, and head motion, with poses tied to actual movement, windup, attack, damage, and dodge state. Merge cached rigid voxel parts into a shared skinned mesh per archetype so articulation does not multiply material draws. Measure actual triangle and resource counts.
