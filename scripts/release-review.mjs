@@ -218,6 +218,27 @@ try {
   await emergency.saveAs(new URL('checkpoint-storage-unavailable.json', evidence).pathname);
   assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 2);
   record('unavailable browser storage still permits play and portable save recovery with an explicit warning');
+  await page.locator('[data-node="dialog"] [data-action="close"]').click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save & return to title', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'menu');
+  assert.equal(await stored(), null);
+  assert.equal(await page.getByRole('button', { name: 'Continue your descent', exact: true }).isVisible(), true);
+  assert.match(await page.locator('[data-node="continue-detail"]').textContent(), /Session only/);
+  await saveFiles();
+  assert.match(await page.locator('.ed-save-intro').textContent(), /Download a save before reloading or closing this tab/);
+  const titleDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download save', exact: true }).click();
+  await (await titleDownload).saveAs(new URL('checkpoint-session-title.json', evidence).pathname);
+  const recoveredAtTitle = JSON.parse(await readFile(new URL('checkpoint-session-title.json', evidence), 'utf8'));
+  assert.deepEqual(recoveredAtTitle.player.inventory, payload.player.inventory);
+  assert.deepEqual(recoveredAtTitle.discovery, payload.discovery);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  assert.equal((await snapshot()).chapter, payload.chapter);
+  assert.equal(await stored(), null, 'session recovery must not pretend that browser storage succeeded');
+  record('returning to title with unavailable storage retains a labeled session checkpoint, downloadable save, and working Continue');
   await unavailableContext.close();
 
   const unsupportedContext = await makeContext();

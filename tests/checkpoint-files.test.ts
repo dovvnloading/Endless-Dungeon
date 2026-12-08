@@ -18,6 +18,8 @@ test('portable checkpoints validate through the complete load contract and prese
   assert.deepEqual(restored.state.checkpoint, engine.state.checkpoint);
   assert.equal(result.checkpoint.level, 1);
   assert.equal(result.checkpoint.memories, 0);
+  assert.deepEqual(result.checkpoint.memoryIds, []);
+  assert.equal(result.checkpoint.bossDefeated, false);
   assert.equal(result.checkpoint.completed, false);
   assert.match(result.checkpoint.chapterName, /Ashen Threshold/);
   assert.equal(engine.serialize(), source, 'inspection must leave the original simulation untouched');

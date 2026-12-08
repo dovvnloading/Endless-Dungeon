@@ -102,6 +102,17 @@ try {
   await assertStopped(paused);
   record('pause and resume leave the player stationary until new movement input');
 
+  await page.locator('[data-node="hud"] [data-action="inventory"]').click();
+  await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'world-canvas', 'closing a HUD-opened panel must restore combat focus rather than its launcher button');
+  await aimNearby();
+  await page.keyboard.press('Space');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().player.cooldowns.dodge > 0);
+  assert.equal((await snapshot()).phase, 'playing', 'Space after closing Equipment must dodge instead of reopening the menu');
+  record('mouse-opened panels return keyboard focus to the world, so the next Space performs Ashstep');
+
   await waitReleased();
   await aimNearby();
   await page.keyboard.down('Shift');

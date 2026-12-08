@@ -10,6 +10,8 @@ export interface PreparedCheckpoint {
   chapterName: string;
   level: number;
   memories: number;
+  memoryIds: string[];
+  bossDefeated: boolean;
   completed: boolean;
 }
 
@@ -36,6 +38,8 @@ export function prepareCheckpoint(serialized: string): CheckpointInspection {
       chapterName: `Chapter ${CHAPTERS[state.chapter]!.numeral} · ${CHAPTERS[state.chapter]!.title}`,
       level: state.player.level,
       memories: state.discovery.memoryIds.length,
+      memoryIds: [...state.discovery.memoryIds],
+      bossDefeated: state.objective.bossDefeated,
       completed: state.phase === 'victory',
     },
   };

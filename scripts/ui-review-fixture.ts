@@ -3,6 +3,7 @@ import { CHAPTERS, MEMORIES } from '../src/game/content';
 import { GameEngine } from '../src/game/engine';
 import type { SavePayload } from '../src/game/save';
 import { STARTER_ITEMS } from '../src/game/starter-items';
+import { createWorld } from '../src/game/world';
 
 // A deliberately constructed UI fixture, not earned campaign progress. The real
 // decoder/load path must accept it before a browser is allowed to use it.
@@ -22,6 +23,21 @@ for (const definition of STARTER_ITEMS) {
 }
 const save = JSON.stringify(saved);
 assert.equal(new GameEngine(42).loadSave(save), true, 'UI fixture must pass the production checkpoint validator');
+// A separate validated history fixture exercises the title Chronicle without
+// replacing the initialized world or claiming an earned three-chapter journey.
+const archive = structuredClone(saved);
+const archiveWorld = createWorld(2, archive.seed);
+archive.chapter = 2;
+archive.phase = 'chapter-complete';
+archive.enemies = [];
+archive.activatedShrines = archiveWorld.shrines.map(shrine => shrine.id);
+archive.bossAwake = true;
+archive.bossDefeated = true;
+archive.checkpoint = { x: archiveWorld.shrines[0]!.x, z: archiveWorld.shrines[0]!.z };
+archive.discovery = { currentRegionId: '', visitedRegionIds: [], cacheIds: [], memoryIds: MEMORIES.filter(memory => memory.chapter <= 2).map(memory => memory.id) };
+const archiveSave = JSON.stringify(archive);
+assert.equal(new GameEngine(43).loadSave(archiveSave), true, 'title history fixture must pass the complete checkpoint validator');
 console.log(JSON.stringify({ save, chapterTitle: CHAPTERS[0]!.title,
   memories: MEMORIES.filter(memory => saved.discovery.memoryIds.includes(memory.id)).map(memory => ({ id: memory.id, title: memory.title })),
+  archive: { save: archiveSave, chapter: 2, revelation: CHAPTERS[2]!.revelation, memories: MEMORIES.filter(memory => archive.discovery.memoryIds.includes(memory.id)).map(memory => ({ id: memory.id, title: memory.title })) },
 }));
