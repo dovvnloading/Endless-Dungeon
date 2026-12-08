@@ -63,6 +63,7 @@ async function boot(): Promise<void> {
   let saveElapsed = 0;
   const downloads = new Map<string, ReturnType<typeof setTimeout>>();
   const renderer = new DungeonRenderer(document.getElementById('game')!, settings, lost => {
+    if (frameFailed) return;
     contextLost = lost;
     if (lost) {
       input?.clear();
@@ -218,11 +219,16 @@ async function boot(): Promise<void> {
       cancelAnimationFrame(raf);
       input.clear(); engine.pause(); audio.setActive(false);
       console.error('Game frame failed:', error);
-      // Stop retaining a failed GPU scene before the player reloads it. The
-      // checkpoint guard above is already active; cleanup cannot save state.
-      try { renderer.dispose(); } catch (cleanupError) { console.warn('Graphics cleanup after frame failure:', cleanupError); }
-      try { renderer.renderer.forceContextLoss(); } catch (cleanupError) { console.warn('Graphics context release after frame failure:', cleanupError); }
       showFailure('The game could not continue drawing the scene. Reload to return to your last saved checkpoint. If this happens again, try a current desktop browser with hardware acceleration enabled.');
+      // Give the recovery screen a paint opportunity before releasing a failed
+      // GPU scene. Losing its context first avoids deleting resources against
+      // a busy context; the checkpoint guard above remains active throughout.
+      raf = requestAnimationFrame(() => {
+        setTimeout(() => {
+          try { renderer.renderer.forceContextLoss(); } catch (cleanupError) { console.warn('Graphics context release after frame failure:', cleanupError); }
+          try { renderer.dispose(); } catch (cleanupError) { console.warn('Graphics cleanup after frame failure:', cleanupError); }
+        }, 0);
+      });
     }
   };
 

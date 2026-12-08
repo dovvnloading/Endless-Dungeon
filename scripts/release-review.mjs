@@ -19,6 +19,7 @@ const warnings = [];
 const expectedFaults = [];
 let browser;
 let page;
+let fatalRecovery;
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const snapshot = () => page.evaluate(() => window.__ENDLESS_DUNGEON__.snapshot());
 const waitState = (predicate, arg) => page.waitForFunction(predicate, arg, { timeout: 45_000 });
@@ -256,9 +257,46 @@ try {
   const midRunFailureContext = await makeContext();
   await midRunFailureContext.addInitScript(({ key, value }) => {
     if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    const recordTeardown = operation => {
+      if (!window.__releaseFaultThrown || window.__releaseTeardown) return;
+      const recovery = document.querySelector('.fatal-message');
+      const button = recovery?.querySelector('button');
+      const bounds = recovery?.getBoundingClientRect();
+      window.__releaseTeardown = {
+        operation,
+        recoveryVisible: Boolean(bounds?.width && bounds?.height),
+        recoveryFocused: Boolean(button && button === document.activeElement),
+      };
+    };
+    // Observe real context release and resource deletion without replacing any
+    // native teardown behavior. Only record operations after the injected fault.
+    const wrappedExtensions = new WeakSet();
+    const getExtension = WebGL2RenderingContext.prototype.getExtension;
+    WebGL2RenderingContext.prototype.getExtension = function (...args) {
+      const extension = getExtension.apply(this, args);
+      if (args[0] === 'WEBGL_lose_context' && extension && !wrappedExtensions.has(extension)) {
+        wrappedExtensions.add(extension);
+        const loseContext = extension.loseContext;
+        extension.loseContext = function (...lossArgs) {
+          recordTeardown('loseContext');
+          return loseContext.apply(this, lossArgs);
+        };
+      }
+      return extension;
+    };
+    for (const operation of ['deleteBuffer', 'deleteFramebuffer', 'deleteProgram', 'deleteRenderbuffer', 'deleteShader', 'deleteTexture', 'deleteVertexArray']) {
+      const remove = WebGL2RenderingContext.prototype[operation];
+      WebGL2RenderingContext.prototype[operation] = function (...args) {
+        recordTeardown(operation);
+        return remove.apply(this, args);
+      };
+    }
     const original = WebGL2RenderingContext.prototype.drawElements;
     WebGL2RenderingContext.prototype.drawElements = function (...args) {
-      if (window.__releaseForceFault) throw new Error('Deliberate release-test mid-run render fault');
+      if (window.__releaseForceFault) {
+        window.__releaseFaultThrown = true;
+        throw new Error('Deliberate release-test mid-run render fault');
+      }
       return original.apply(this, args);
     };
   }, { key: saveKey, value: exported });
@@ -270,6 +308,10 @@ try {
   await page.evaluate(() => { window.__releaseForceFault = true; });
   await page.getByText(/The game could not continue drawing the scene/).waitFor();
   assert.equal(await stored(), goodCheckpoint);
+  await page.locator('#world-canvas').waitFor({ state: 'detached', timeout: 30_000 });
+  fatalRecovery = await page.evaluate(() => window.__releaseTeardown);
+  assert.deepEqual(fatalRecovery, { operation: 'loseContext', recoveryVisible: true, recoveryFocused: true }, 'Fatal GPU teardown must begin with context release after the recovery screen is visible and focused.');
+  record('fatal recovery is visible and focused before native GPU teardown, which removes the failed canvas');
   // Same cold-document allowance as navigateDocument; retain the real user
   // click, successful HTTP response, rendered readiness and checkpoint checks.
   // Attach both promises immediately so a navigation error is reported normally.
@@ -286,10 +328,10 @@ try {
   await midRunFailureContext.close();
 
   assert.deepEqual(errors, [], `Unexpected runtime errors: ${errors.join('\n')}`);
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: true, checks, errors, warnings, expectedFaults, fatalRecovery, browser: browser.version(), renderer: 'software SwiftShader; functional recovery and save tests, not a hardware benchmark' }, null, 2));
 } catch (error) {
   if (page && !page.isClosed()) await page.screenshot({ path: new URL('release-failure.png', evidence).pathname, timeout: 15_000 }).catch(() => {});
-  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, failure: String(error), serverOutput }, null, 2));
+  await writeFile(new URL('release-report.json', evidence), JSON.stringify({ passed: false, checks, errors, warnings, expectedFaults, fatalRecovery, failure: String(error), serverOutput }, null, 2));
   throw error;
 } finally {
   await browser?.close();
