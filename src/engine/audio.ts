@@ -331,8 +331,12 @@ export class AudioEngine {
         break;
       case 'weapon':
         if (!this.allow('weapon', 0.22)) break;
-        this.tone({ duration: 0.19, gain: 0.037, frequency: 440, endFrequency: 196, pan, priority: 1 }, 'triangle');
-        this.noise({ duration: 0.12, gain: 0.032, frequency: 1800, endFrequency: 580, pan, priority: 1 }, 'bandpass');
+        {
+          const frequencies: Record<string, readonly [number, number]> = { bellrender: [220, 82], 'drowned-fang': [660, 990], furnaceheart: [147, 49], 'marrows-due': [196, 73], thornwake: [330, 110], 'starless-verdict': [880, 1320], crownfall: [293, 98] };
+          const [frequency, endFrequency] = frequencies[event.kind ?? ''] ?? [440, 196];
+          this.tone({ duration: 0.19, gain: 0.037, frequency, endFrequency, pan, priority: 1 }, 'triangle');
+          this.noise({ duration: 0.12, gain: 0.032, frequency: 1800, endFrequency: 580, pan, priority: 1 }, 'bandpass');
+        }
         break;
       case 'death':
         this.tone({ duration: 1.2, gain: 0.12, frequency: 110, endFrequency: 41.2, attack: 0.025, priority: 3 });

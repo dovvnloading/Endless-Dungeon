@@ -1,8 +1,9 @@
-import { Bone, Box3, Group, MeshStandardMaterial, Skeleton, SkinnedMesh, Sphere, Vector3 } from 'three';
+import { Bone, Box3, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Sphere, Vector3 } from 'three';
 import type { Actor, Enemy, Player, SkillId } from '../game/types';
 import { JOINT, sculptRig, type ActorKind, type SculptedRig } from './actor-sculpt';
 import type { LegendaryWeaponDefinition } from '../game/legendary-weapons';
 import type { LegendaryWeaponId } from '../game/types';
+import type { StarterAssetFactory } from './starter-sculpt';
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, min = 0, max = 1): number => Math.max(min, Math.min(max, v));
@@ -19,6 +20,8 @@ export class ActorVisual {
   readonly body = new Group();
   private readonly mesh: SkinnedMesh;
   private readonly bones: Bone[];
+  private heldWeapon: Mesh | undefined;
+  private heldWeaponId: LegendaryWeaponId | undefined;
   private lastX = 0;
   private lastZ = 0;
   private gait = 0;
@@ -118,13 +121,20 @@ export class ActorVisual {
     } else this.deathTime = 0;
   }
 
-  /** Same bind pose and skeleton; swapping the cached geometry never resets motion. */
-  setWeaponRig(rig?: SculptedRig): void {
-    if (this.kind !== 'player' || this.disposed) return;
-    const next = rig ?? this.rig;
-    if (this.mesh.geometry === next.geometry) return;
-    this.mesh.geometry = next.geometry;
-    this.group.userData.sculptTriangles = next.triangles;
+  /** Swap a single grip-bound mesh while retaining the original skeleton and motion.
+   * One unarmed body is shared by every legendary identity. Held and loot art share resources. */
+  setLegendaryWeapon(definition: LegendaryWeaponDefinition | undefined, factory: ActorFactory, assets: StarterAssetFactory): void {
+    if (this.kind !== 'player' || this.disposed || definition?.id === this.heldWeaponId) return;
+    this.heldWeapon?.removeFromParent(); this.heldWeapon = undefined;
+    this.heldWeaponId = definition?.id;
+    const rig = definition ? factory.unarmedPlayerRig() : this.rig;
+    this.mesh.geometry = rig.geometry;
+    if (definition) {
+      this.heldWeapon = assets.createHeldWeapon(definition.id);
+      this.bones[JOINT.weapon].add(this.heldWeapon);
+    }
+    this.group.userData.sculptTriangles = rig.triangles + (this.heldWeapon?.geometry.index?.count ?? 0) / 3;
+    this.group.userData.surfaceDraws = definition ? 2 : 1;
   }
 
   weaponTip(target: Vector3, definition: LegendaryWeaponDefinition): Vector3 {
@@ -251,14 +261,14 @@ export class ActorVisual {
 
   dispose(): void {
     if (this.disposed) return;
-    this.disposed = true; this.mesh.skeleton.dispose(); this.group.clear();
+    this.disposed = true; this.heldWeapon?.removeFromParent(); this.mesh.skeleton.dispose(); this.group.clear();
   }
 }
 
 /** Geometry is cached by six archetypes. Skeleton textures have per-actor lifetime. */
 export class ActorFactory {
   private readonly rigs = new Map<ActorKind, SculptedRig>();
-  private readonly weaponRigs = new Map<LegendaryWeaponId, SculptedRig>();
+  private unarmedRig: SculptedRig | undefined;
   private readonly surface = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 1 });
   private disposed = false;
 
@@ -274,11 +284,9 @@ export class ActorFactory {
     this.surface.customProgramCacheKey = () => 'articulated-voxel-surface-v2';
   }
 
-  weaponRig(definition: LegendaryWeaponDefinition): SculptedRig {
+  unarmedPlayerRig(): SculptedRig {
     if (this.disposed) throw new Error('An ActorFactory cannot create rigs after disposal.');
-    let rig = this.weaponRigs.get(definition.id);
-    if (!rig) { rig = sculptRig('player', definition); this.weaponRigs.set(definition.id, rig); }
-    return rig;
+    return this.unarmedRig ??= sculptRig('player', true);
   }
 
   create(kind: ActorKind): ActorVisual {
@@ -293,7 +301,6 @@ export class ActorFactory {
     this.disposed = true;
     for (const rig of this.rigs.values()) rig.geometry.dispose();
     this.rigs.clear();
-    for (const rig of this.weaponRigs.values()) rig.geometry.dispose();
-    this.weaponRigs.clear(); this.surface.dispose();
+    this.unarmedRig?.geometry.dispose(); this.unarmedRig = undefined; this.surface.dispose();
   }
 }

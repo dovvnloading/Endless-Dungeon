@@ -103,6 +103,8 @@ export interface Enemy extends Actor {
   spawnX: number; spawnZ: number; phase: number; pattern: number;
   mode: 'idle' | 'move' | 'windup' | 'attack' | 'stunned';
   encounterId?: string;
+  /** Transient recovery between strong legendary staggers. */
+  legendaryStaggerCooldown?: number;
 }
 export interface Projectile extends Vec2 {
   id: number; kind: 'ember' | 'bolt' | 'tide' | 'thorn' | 'star';
@@ -119,6 +121,8 @@ export interface AreaEffect extends Vec2 {
 }
 export interface LootDrop extends Vec2 {
   id: number; kind: 'item' | 'gold' | 'flask'; item?: Item; amount: number;
+  /** A keeper's unique arsenal reward is recovered at the gate if still on the floor. */
+  bossWeapon?: true;
 }
 export interface Objective { seals: number; totalSeals: number; bossAwake: boolean; bossDefeated: boolean }
 export interface RunStats {
@@ -135,5 +139,5 @@ export interface GameState {
 export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic' | 'weapon';
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
-  color?: string; critical?: boolean; kind?: string; angle?: number;
+  color?: string; critical?: boolean; kind?: string; angle?: number; weaponId?: LegendaryWeaponId;
 }

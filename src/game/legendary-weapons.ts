@@ -1,3 +1,4 @@
+import { Random } from '../core/math';
 import type { Item, ItemStats, LegendaryWeaponId, Player } from './types';
 
 export interface LegendaryWeaponDefinition {
@@ -10,7 +11,7 @@ export interface LegendaryWeaponDefinition {
   readonly skill: 'attack' | 'lance' | 'nova';
   readonly powerName: string;
   readonly description: string;
-  readonly bonus: Readonly<{ radius?: number; arc?: number; pierce?: number; speed?: number; damage?: number; stun?: number; lifesteal?: number }>;
+  readonly bonus: Readonly<{ radius?: number; arc?: number; pierce?: number; speed?: number; damage?: number; stun?: number; staggerCooldown?: number; lifesteal?: number }>;
   readonly color: number;
   readonly accent: number;
   readonly length: number;
@@ -43,8 +44,8 @@ export const LEGENDARY_WEAPONS: readonly LegendaryWeaponDefinition[] = [
   { id: 'thornwake', chapter: 4, slot: 'weapon', name: 'Thornwake, the Living Blade',
     lore: 'Spines of dark metal surround a heart of luminous sap. No whetstone can tame its teeth.',
     stats: { damage: 20, critChance: 0.10, moveSpeed: 0.055 }, skill: 'attack',
-    powerName: 'Grasping Thorns', description: 'Cleave reaches 0.35 m farther and staggers non-boss enemies for at least 0.60 seconds.',
-    bonus: { radius: 0.35, stun: 0.60 }, color: 0x9bdf52, accent: 0xe5ffa6, length: 1.34, width: 0.12, curve: 0.05, guard: 0.40 },
+    powerName: 'Grasping Thorns', description: 'Cleave reaches 0.35 m farther. Its strong stagger lasts 0.60 seconds, at most once per enemy every 1.5 seconds; bosses are immune.',
+    bonus: { radius: 0.35, stun: 0.60, staggerCooldown: 1.5 }, color: 0x9bdf52, accent: 0xe5ffa6, length: 1.34, width: 0.12, curve: 0.05, guard: 0.40 },
   { id: 'starless-verdict', chapter: 5, slot: 'weapon', name: 'Starless Verdict',
     lore: 'A narrow blade forged from the Sentinel’s false firmament. Tiny stars burn in the dark metal.',
     stats: { damage: 21, critChance: 0.16, manaRegen: 1.8 }, skill: 'lance',
@@ -68,6 +69,18 @@ export function legendaryWeapon(item: Pick<Item, 'legendaryWeaponId' | 'rarity' 
 
 export function equippedLegendaryWeapon(player: Pick<Player, 'equipment'>): LegendaryWeaponDefinition | undefined {
   return legendaryWeapon(player.equipment.weapon);
+}
+
+/** Shared geometry for contact, input targeting and feedback. */
+export function cleaveFootprint(player: Pick<Player, 'equipment'>): { radius: number; arc: number } {
+  const weapon = equippedLegendaryWeapon(player);
+  const bonus = weapon?.skill === 'attack' ? weapon.bonus : undefined;
+  return { radius: 2.55 + (bonus?.radius ?? 0), arc: 2.3 + (bonus?.arc ?? 0) };
+}
+
+/** Independent, repeatable loot roll: adding a drop cannot consume combat RNG. */
+export function eliteLegendaryRoll(seed: number, chapter: number, enemyId: number): boolean {
+  return new Random((seed ^ Math.imul(chapter + 1, 0x9e3779b9) ^ Math.imul(enemyId, 0x85ebca6b)) >>> 0).chance(0.12);
 }
 
 /** One chapter identity, scaled to the actual depth and level. Bosses and elites share the profile. */

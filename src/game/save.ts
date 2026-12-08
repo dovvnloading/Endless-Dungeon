@@ -106,11 +106,15 @@ export function decodeSave(serialized: string): SavePayload | null {
   }
   if (bosses !== (value.bossAwake && !value.bossDefeated ? 1 : 0)) return null;
   if (!Array.isArray(value.loot) || value.loot.length > MAX_LOOT_DROPS) return null;
-  let groundItems = 0; let groundGold = 0; let groundFlasks = 0;
+  let groundItems = 0; let groundGold = 0; let groundFlasks = 0; let bossWeapons = 0;
   for (const drop of value.loot) {
     if (!isRecord(drop) || !position(drop) || !number(drop.id, 1, value.nextId - 1, true) || ids.has(drop.id) || !number(drop.amount, 1, 10_000_000, true)) return null;
     if (!member(drop.kind, ['item', 'gold', 'flask']) || (drop.kind === 'item' && !validItem(drop.item))) return null;
     if (drop.kind !== 'item' && drop.item !== undefined) return null;
+    if (drop.bossWeapon !== undefined) {
+      if (drop.bossWeapon !== true || !value.bossDefeated || value.phase !== 'playing' || drop.kind !== 'item' || !isRecord(drop.item)
+        || legendaryWeaponDefinition(drop.item.legendaryWeaponId)?.chapter !== value.chapter || ++bossWeapons > 1) return null;
+    }
     if (drop.kind === 'item') {
       const item = drop.item as Item;
       if (itemIds.has(item.id) || drop.amount !== 1) return null;

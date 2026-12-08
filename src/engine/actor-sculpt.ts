@@ -4,8 +4,6 @@ import {
 } from 'three';
 import type { EnemyKind } from '../game/types';
 import { meshVoxels, VoxelVolume } from './voxel';
-import type { LegendaryWeaponDefinition } from '../game/legendary-weapons';
-import { legendarySurfaces, legendaryWeaponVolume } from './legendary-weapon-sculpt';
 
 export type ActorKind = EnemyKind | 'player';
 type Point = readonly [number, number, number];
@@ -83,8 +81,7 @@ function joints(p: RigProfile): JointSpec[] {
 interface Part { geometry: BufferGeometry; joint: number }
 
 /** Sculpt once per archetype. The visible surface, not the volume, reaches the GPU. */
-export function sculptRig(kind: ActorKind, legendary?: LegendaryWeaponDefinition): SculptedRig {
-  if (kind !== 'player') legendary = undefined;
+export function sculptRig(kind: ActorKind, omitPlayerWeapon = false): SculptedRig {
   const p = PROFILES[kind];
   const skeleton = joints(p);
   const parts: Part[] = [];
@@ -265,8 +262,7 @@ export function sculptRig(kind: ActorKind, legendary?: LegendaryWeaponDefinition
     add(JOINT.root, robe);
   }
 
-  if (legendary) add(JOINT.weapon, legendaryWeaponVolume(legendary));
-  else {
+  if (!(kind === 'player' && omitPlayerWeapon)) {
     const weapon = volume([-0.48, -0.28, -0.20], [0.48, kind === 'acolyte' ? 1.6 : kind === 'boss' ? 1.5 : 1.25, 0.21], kind === 'player' ? 0.75 : 0.9);
     if (kind === 'acolyte') {
       weapon.box(0, 0.56, 0, 0.055, 1.65, 0.055, 4)
@@ -302,7 +298,7 @@ export function sculptRig(kind: ActorKind, legendary?: LegendaryWeaponDefinition
     add(JOINT.handL, claw);
   }
 
-  const geometry = mergeRigidParts(parts, skeleton, legendary ? [...PALETTES[kind], ...legendarySurfaces(legendary)] : PALETTES[kind]);
+  const geometry = mergeRigidParts(parts, skeleton, PALETTES[kind]);
   return { geometry, joints: skeleton, profile: p, triangles: (geometry.index?.count ?? 0) / 3 };
 }
 

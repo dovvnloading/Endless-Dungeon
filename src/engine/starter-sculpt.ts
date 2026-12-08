@@ -349,7 +349,11 @@ export function createStarterGeometry(id: EquipmentAssetId): BufferGeometry {
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   geometry.setAttribute('surfaceParams', new Float32BufferAttribute(params, 3));
   geometry.clearGroups();
-  geometry.center();
+  // Retain the original grip-space center so held and floor meshes can share GPU geometry.
+  geometry.computeBoundingBox();
+  const center = geometry.boundingBox!.min.clone().add(geometry.boundingBox!.max).multiplyScalar(0.5);
+  geometry.translate(-center.x, -center.y, -center.z);
+  geometry.userData.gripOffset = center.toArray();
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
   geometry.userData.assetId = id;
   return geometry;
@@ -387,6 +391,16 @@ export class StarterAssetFactory {
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = -geometry.boundingBox!.min.z * scale + 0.045;
     mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** The same cached sculpture as loot, placed in the original weapon joint space. */
+  createHeldWeapon(id: LegendaryWeaponId): Mesh<BufferGeometry, MeshStandardMaterial> {
+    const mesh = this.create(id);
+    mesh.name = 'held-legendary-' + id;
+    mesh.rotation.set(0, 0, 0); mesh.scale.setScalar(1);
+    mesh.position.fromArray(mesh.geometry.userData.gripOffset);
+    mesh.castShadow = true;
     return mesh;
   }
 

@@ -87,17 +87,34 @@ async function preset(value) {
 async function clickGround(x, z) {
   const point = await page.evaluate(({ x, z }) => window.__ENDLESS_DUNGEON__.project(x, z), { x, z });
   assert.ok(point.visible && point.x > 0 && point.x < page.viewportSize().width && point.y > 0 && point.y < page.viewportSize().height, `Ground point (${x},${z}) is visible`);
+  const targetElement = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, point);
+  assert.equal(targetElement, 'world-canvas', `Ground input is not intercepted at (${x},${z})`);
+  const before = await snapshot();
+  report.pendingWaypoint = { x, z, point, before }; checkpointReport();
+  console.log(`GROUND click (${x}, ${z}) from (${before.player.x.toFixed(2)}, ${before.player.z.toFixed(2)})`);
   await page.mouse.click(point.x, point.y);
-  await waitState(target => { const p = window.__ENDLESS_DUNGEON__.snapshot().player; return Math.hypot(p.x - target.x, p.z - target.z) < 1.25; }, { x, z });
-  // Finish the remaining path and camera follow before projecting another click.
+  // Software WebGL can take much longer than real time. Keep a strict in-game
+  // movement budget as well as an explicit bounded wall-time deadline.
+  await page.waitForFunction(target => {
+    const s = window.__ENDLESS_DUNGEON__.snapshot();
+    return Math.hypot(s.player.x - target.x, s.player.z - target.z) < 1.25
+      || s.time - target.time > 5 || s.phase !== 'playing';
+  }, { x, z, time: before.time }, { timeout: 120_000 });
+  const arrived = await snapshot();
+  assert.equal(arrived.phase, 'playing');
+  assert.ok(Math.hypot(arrived.player.x - x, arrived.player.z - z) < 1.25, `Ground click did not reach (${x},${z}); ended at (${arrived.player.x},${arrived.player.z})`);
+  // Require the projected world target to settle before projecting the next click.
   await rendered(3);
+  delete report.pendingWaypoint; checkpointReport();
 }
 
 async function reviewReliquary() {
   assert.equal((await settings()).quality, 'high');
   assert.match(await page.locator('[data-node=optional-progress]').textContent(), /1 \/ 1/);
-  await preset('balanced');
-  report.reliquary = { method: 'Real ground navigation from a legitimately earned, already opened cache save; waypoints avoid the actual seeded pillar colliders', navigationPreset: 'balanced', capturePreset: 'high', waypoints: [] };
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await preset('low');
+  report.reliquary = { method: 'Real ground navigation from a legitimately earned, already opened cache save; waypoints avoid the actual seeded pillar colliders; Low bounds software-rendering cost, High capture is unchanged', navigationPreset: 'low', capturePreset: 'high', waypoints: [] };
   for (const [x, z] of [[0, 35], [0, 28], [0, 20], [-6, 20], [-8, 19], [-10, 18], [-17, 17], [-24, 19], [-30, 17]]) {
     await clickGround(x, z);
     const state = await snapshot();
@@ -106,6 +123,7 @@ async function reviewReliquary() {
     console.log(`WAYPOINT reliquary (${x}, ${z})`);
   }
   await waitState(() => document.querySelector('[data-node=chapter-subtitle]').textContent === 'Ilyra’s Reliquary');
+  await page.setViewportSize(originalViewport);
   await preset('high');
   await waitState(() => document.querySelector('[data-node=toasts]').children.length === 0);
   await capture('opened-reliquary-high');
