@@ -338,11 +338,14 @@ export function createStarterGeometry(id: EquipmentArtId): BufferGeometry {
   const colors = new Float32Array(color.count * 3);
   const params = new Float32Array(color.count * 3);
   const palette = surfaces.map(surface => new Color(surface.color));
+  const position = geometry.getAttribute('position');
   for (let i = 0; i < color.count; i++) {
     const material = materialIds[i];
     const surface = surfaces[material];
     const c = palette[material];
-    const ao = color.getX(i);
+    // Subtle kiln-glaze tonal variation, continuous in metres instead of cell noise.
+    const glaze = potion && material === 0 ? 0.78 + 0.22 * Math.max(0, Math.min(1, position.getY(i) / 0.6)) : 1;
+    const ao = color.getX(i) * glaze;
     colors.set([c.r * ao, c.g * ao, c.b * ao], i * 3);
     params.set([surface.roughness, surface.metalness, surface.emission ?? 0], i * 3);
   }

@@ -243,7 +243,9 @@ export class AudioEngine {
     const pan = this.pan(event);
     switch (event.type) {
       case 'cast':
-        this.cast(event.kind ?? 'attack', pan);
+        // Legendary flasks have their own chapter-toned relic cue; do not layer
+        // the ordinary restorative chime over it.
+        if (event.kind !== 'potion' || !event.color) this.cast(event.kind ?? 'attack', pan);
         break;
       case 'hit':
         if (!this.allow('hit', 0.045)) break;
