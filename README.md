@@ -98,7 +98,7 @@ The interface pauses and isolates gameplay input while a blocking panel is open.
 - **Six articulated voxel character profiles:** the Ashwarden and five enemy roles each use one skinned surface with 19 joints, cached geometry, distinct anatomy, action-linked poses, and bounded death/collapse presentation. The seven keepers still share a base sculpture.
 - **PBR environments:** coordinated original albedo/normal/roughness maps; dressed stone floors; supported stained-glass tracery, memorials and a cast bell; archive mechanisms, boilers, ossuary niches, thorn roots, astral instruments, and the final throne.
 - **Original adaptive procedural audio:** chapter tonal sketches, restrained exploration phrases, nearby-threat pressure, surface-sensitive footsteps, combat/discovery cues, exact mute, and bounded voice/node lifetimes.
-- **Version 2 checkpoint saves with deliberate v1 migration**, validated discoveries and equipment, settings, title/continue flow, and a final campaign-complete state.
+- **Version 3 checkpoint saves with deliberate v1/v2 migration**, validated discoveries and equipment, settings, title/continue flow, and a final campaign-complete state.
 - **Browser release readiness:** direct in-game How to play and recoverable field notes; validated checkpoint downloads/imports; safe interruption of click movement and mouse capture; graphics restoration that remains paused; useful startup/frame failure recovery.
 - **Repeatable engineering checks:** strict TypeScript, simulation, geometry and presentation tests, a production build, browser smoke verification, GitHub Pages path verification, and deployment through GitHub Actions quality gates.
 
@@ -122,7 +122,7 @@ The full story, combat principles, visual direction, and production scope are in
 
 Progress is stored in this browser's local storage. Saves preserve progression and the latest bound ward, or the chapter arrival before a ward is bound. Returning to a run restores a valid encounter state; it does not recreate the exact instant of every projectile, enemy wound, or attack animation. Collected memories, opened caches, equipment, protected items, and earned relic powers survive this restoration.
 
-Valid first-playable v1 saves migrate to v2 on the same storage key. Existing progression and item identities are retained; the old unbound opening checkpoint moves to the Last Hearth, and the optional guardians are introduced once. Unsupported or malformed data is rejected without replacing the active run.
+Valid v1/v2 checkpoints migrate to v3 on the same storage key. V2 checkpoints receive empty helmet/boots slots where absent; the new format is not readable by older builds. Existing progression and item identities are retained; the old unbound opening checkpoint moves to the Last Hearth, and the optional guardians are introduced once. Unsupported or malformed data is rejected without replacing the active run.
 
 ### Carry a local descent to the online game
 

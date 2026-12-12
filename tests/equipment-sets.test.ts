@@ -6,7 +6,7 @@ import { activeSetBonuses, equipmentSet, equippedSetPieces, EQUIPMENT_SETS, make
 import { createPlayer, deriveStats, skillCooldown } from '../src/game/progression';
 import { decodeSave, type SavePayload } from '../src/game/save';
 import { createWorld } from '../src/game/world';
-import { SAVE_VERSION } from '../src/game/content';
+import { MAX_GROUND_ITEMS, SAVE_VERSION } from '../src/game/content';
 import { isWalkable } from '../src/core/navigation';
 import { EMPTY_INPUT, type WearableId } from '../src/game/types';
 
@@ -232,4 +232,83 @@ test('unclaimed unique pieces travel through chapter completion, even with a ful
   assert.equal(game.state.loot.length, 0);
   assert.ok(game.state.player.inventory.some(item => item.id === helm.id));
   assert.equal(game.state.player.equipment.helmet, null);
+});
+
+test('real enemy projectile damage includes the two-piece armor bonus', () => {
+  const game = freshAt(2);
+  const p = game.state.player;
+  const helm = piece('vigil-helm'), chest = piece('vigil-aegis');
+  // Same item-local stats isolate the threshold rather than the replacement's own armor.
+  const alternative = { ...piece('archive-visor'), stats: { ...helm.stats } };
+  p.inventory.push(helm, chest, alternative);
+  assert.ok(game.equipItem(helm.id)); assert.ok(game.equipItem(chest.id));
+  const hit = () => {
+    p.hp = p.maxHp; p.invulnerable = 0;
+    game.state.projectiles = [{ id: 999, kind: 'bolt', x: p.x, z: p.z, vx: 0, vz: 0,
+      radius: 0.2, life: 1, damage: 100, hostile: true, sourceId: 1000, pierce: 1, hitIds: [], color: 0xffffff }];
+    game.tick(1 / 60, { ...EMPTY_INPUT });
+    return p.maxHp - p.hp;
+  };
+  const armorWithSet = 2 + helm.stats.armor! + chest.stats.armor! + 3;
+  assert.equal(p.armor, armorWithSet);
+  const withSet = hit();
+  assert.equal(withSet, Math.round(10000 / (100 + armorWithSet * 2)));
+  assert.ok(game.equipItem(alternative.id));
+  assert.equal(p.armor, armorWithSet - 3);
+  const withoutSet = hit();
+  assert.equal(withoutSet, Math.round(10000 / (100 + (armorWithSet - 3) * 2)));
+  assert.ok(withoutSet > withSet);
+});
+
+test('real boss kill guarantees eligible missing set gear when space exists and preserves the reserved relic at saturation', () => {
+  for (const saturated of [false, true]) {
+    const game = freshAt(0);
+    const p = game.state.player;
+    for (const shrine of game.state.world.shrines) {
+      p.x = shrine.x; p.z = shrine.z;
+      game.tick(1 / 60, { ...EMPTY_INPUT, interact: true });
+      game.tick(1 / 60, { ...EMPTY_INPUT });
+    }
+    assert.ok(game.state.objective.bossAwake);
+    if (saturated) {
+      const save: SavePayload = JSON.parse(game.serialize());
+      for (let i = 0; i < MAX_GROUND_ITEMS; i++) save.loot.push({
+        id: save.nextId++, kind: 'item', ...game.state.world.spawn, amount: 1,
+        item: { ...p.inventory[0]!, id: 'cap-' + i },
+      });
+      assert.ok(game.loadSave(JSON.stringify(save)));
+    }
+    const player = game.state.player;
+    const boss = game.state.enemies.find(enemy => enemy.boss)!;
+    boss.hp = 1; boss.cooldown = 100;
+    player.x = boss.x; player.z = boss.z + 2;
+    player.mana = player.maxMana; player.invulnerable = 100;
+    game.tick(1 / 60, { ...EMPTY_INPUT, nova: true, aimX: boss.x, aimZ: boss.z });
+    assert.ok(game.state.objective.bossDefeated);
+    const items = [...player.inventory, ...game.state.loot.flatMap(drop => drop.item ? [drop.item] : [])];
+    assert.ok(items.some(item => item.rarity === 'legendary' && item.power === 'lance-chain'), 'mandatory boss relic survives');
+    assert.equal(items.filter(item => item.wearableId === 'vigil-helm').length, saturated ? 0 : 1);
+    assert.ok(game.state.loot.filter(drop => drop.kind === 'item').length <= MAX_GROUND_ITEMS + 1);
+    assert.ok(new GameEngine(1).loadSave(game.serialize()));
+  }
+});
+
+test('seeded wearable probabilities and earlier-family recovery stay bounded', () => {
+  const state = { chapter: 0, player: createPlayer(), loot: [] as GameEngine['state']['loot'] };
+  const random = new Random(0x46243);
+  for (const elite of [false, true]) {
+    let sets = 0, solo = 0;
+    for (let i = 0; i < 8000; i++) {
+      const def = rollWearableReward(random, state, { boss: false, elite });
+      if (!def) continue;
+      assert.equal(def.chapter, 0);
+      if (def.id === 'vigil-helm') sets++; else solo++;
+    }
+    assert.ok(elite ? sets > 3300 && sets < 3900 : sets > 450 && sets < 670);
+    assert.ok(elite ? solo > 1750 && solo < 2250 : solo > 740 && solo < 1060);
+  }
+  state.chapter = 6;
+  assert.equal(rollWearableReward(random, state, { boss: true, elite: false })?.id, 'vigil-helm');
+  state.player.inventory.push(piece('vigil-helm', 0), piece('vigil-aegis', 1));
+  assert.equal(rollWearableReward(random, state, { boss: true, elite: false })?.id, 'vigil-sabatons');
 });
