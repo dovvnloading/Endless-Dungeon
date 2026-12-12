@@ -33,3 +33,7 @@ Both keepers now use a three-pattern rotation with locked world-space attack pla
 | Furnace Saint | Exhaust Sweep | Opposite committed sectors; use either lateral flank | Increased second-sweep damage |
 
 This pass deliberately does not change enemy health, weapon stats, the campaign gates, saves or boss reward economy. Pattern timing and damage are tuning candidates until actual play review. The new unit and integration tests are independent of Three.js and assert footprint, target commitment, phase variation, warning and recovery, annulus safety, lateral safety, and interruption.
+
+### Browser regression coverage
+
+The controlled development-browser visual review now triggers actual machinery warnings in both realms from validated checkpoint fixtures. It checks all eight authored ring meshes against simulation coordinates, asserts a single visible active warning in reduced-motion mode, verifies the paused warning timer, captures the real canvas, and resumes the simulation to assert exactly one armor-adjusted hit. This is targeted regression coverage, not a claim of completed art review or player-earned progression.

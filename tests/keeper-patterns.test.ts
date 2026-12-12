@@ -16,7 +16,7 @@ function fixture(chapter: 1 | 2, pattern: number): { game: GameEngine; boss: Ene
   }
   game.state.enemies = [];
   for (const shrine of game.state.world.shrines) {
-    Object.assign(game.state.player, shrine);
+    Object.assign(game.state.player, { x: shrine.x, z: shrine.z });
     advance(game, 1 / 60, { interact: true }); advance(game, 1 / 60);
   }
   const boss = game.state.enemies.find(enemy => enemy.boss)!; assert.ok(boss);
