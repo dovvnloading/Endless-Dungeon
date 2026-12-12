@@ -18,3 +18,18 @@ The grates use low-profile original batched metal geometry, a narrow static mate
 No layout, collision, checkpoint, item, save format, or enemy encounter ID changes. Existing v1/v2 checkpoints should retain their progress and receive a fresh warning if they later approach machinery. This is a local encounter-depth pass, not completion of either full production chapter. In particular, the dry causeways remain static and water does not simulate physics.
 
 The new focused tests exercise location clearance, reachability, warning/contact timing, escape, cooldown, pause, checkpoint reload, and chapter isolation. The original seven-chapter and browser suites remain required. Local checkout and dependency installation were blocked by GitHub DNS in the authoring environment; CI must run the canonical checks. Runtime visuals, audio audibility, performance and balance still require review, not merely source inspection.
+
+## Keeper encounter pass
+
+Both keepers now use a three-pattern rotation with locked world-space attack plans, a text cue while winding up, an audio motif, and a recovery window of at least 1.4 seconds after the final warning. Targets are copied at commitment; late movement cannot move a warning. Floor-targeted circles use a tightly bounded projection and avoid overlapping relocated centers. An interrupted source cancels still-pending damaging strikes under the existing combat contract.
+
+| Keeper | Pattern | Read and response | Phase two |
+| --- | --- | --- | --- |
+| Archivist | Catalogue Flood | Two lingering pools, one offset toward a flank; leave the marked floor | Third pool on the opposite flank |
+| Archivist | Index Volley | A locked projectile fan, then a delayed pool | Seven projectiles instead of five |
+| Archivist | Receding Tide | Annular wave; use its inner or outer safe space | Delayed circle at the original player position |
+| Furnace Saint | Cross Vent | Four staggered vent locations around the keeper, with a central refuge | Rotates the array by 45 degrees |
+| Furnace Saint | Hammerfall | A heavy centered slam; retreat beyond the circle | Delayed strike at the original player position |
+| Furnace Saint | Exhaust Sweep | Opposite committed sectors; use either lateral flank | Increased second-sweep damage |
+
+This pass deliberately does not change enemy health, weapon stats, the campaign gates, saves or boss reward economy. Pattern timing and damage are tuning candidates until actual play review. The new unit and integration tests are independent of Three.js and assert footprint, target commitment, phase variation, warning and recovery, annulus safety, lateral safety, and interruption.

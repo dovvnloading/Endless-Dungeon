@@ -1,5 +1,6 @@
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, RELIC_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
+import { keeperPatternName } from '../game/keeper-patterns';
 import { equippedLegendaryWeapon, legendaryWeapon } from '../game/legendary-weapons';
 import { salvageValue, skillCooldown } from '../game/progression';
 import type { GameEvent, GameState, Item } from '../game/types';
@@ -316,7 +317,8 @@ export class GameUI {
     this.node('boss').hidden = !boss || isMenu;
     if (boss) {
       this.text('boss-name', boss.name);
-      this.text('boss-title', chapter.bossTitle);
+      const windupName = boss.mode === 'windup' ? keeperPatternName(state.chapter, boss.pattern - 1) : undefined;
+      this.text('boss-title', windupName ?? chapter.bossTitle);
       this.node('boss-fill').style.width = `${percent(boss.hp, boss.maxHp)}%`;
       this.node('boss-hp').setAttribute('aria-label', `${boss.name}, ${Math.ceil(percent(boss.hp, boss.maxHp))} percent health`);
       this.node('boss-hp').setAttribute('aria-valuemin', '0');

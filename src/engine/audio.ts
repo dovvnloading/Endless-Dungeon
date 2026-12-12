@@ -361,6 +361,16 @@ export class AudioEngine {
         this.noise({ duration: 0.045, gain: 0.035, frequency: 1600, pan, priority: 2 }, 'highpass');
         break;
       }
+      case 'archive-keeper':
+        if (!this.allow(kind, 0.5)) return;
+        this.tone({ duration: 0.8, gain: 0.055, frequency: 196, endFrequency: 147, attack: 0.03, pan, priority: 2 });
+        this.noise({ duration: 0.7, gain: 0.055, frequency: 700, endFrequency: 1600, pan, priority: 2 }, 'bandpass');
+        break;
+      case 'furnace-keeper':
+        if (!this.allow(kind, 0.5)) return;
+        this.tone({ duration: 0.75, gain: 0.07, frequency: 98, endFrequency: 73, attack: 0.02, pan, priority: 2 });
+        this.noise({ duration: 0.55, gain: 0.07, frequency: 1100, endFrequency: 340, pan, priority: 2 }, 'lowpass');
+        break;
       case 'archive-pressure':
         if (!this.allow(kind, 0.4)) return;
         this.noise({ duration: 1.05, gain: 0.08, frequency: 650, endFrequency: 2400, attack: 0.12, pan, priority: 2 }, 'bandpass');

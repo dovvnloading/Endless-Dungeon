@@ -9,6 +9,7 @@ import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
 import { getFlaskRefillPrompt, getInteraction } from './interaction';
 import { RealmPressure } from './realm-pressure';
+import { planKeeperPattern } from './keeper-patterns';
 
 const STEP = 1 / 60;
 const ENEMY_BASE = {
@@ -584,18 +585,18 @@ export class GameEngine {
         }
         break;
       case 1:
-        pools(harder ? 3 : 2, 2.15, 2.4);
-        if (pattern % 2 === 1) fan(5, 1.5, 0.8, enemy.angle, 7.5);
-        enemy.cooldown = harder ? 3 : 3.6;
+      case 2: {
+        const plan = planKeeperPattern(this.state.world, this.state.chapter, pattern, harder, enemy, player, enemy.angle);
+        for (const strike of plan.strikes) {
+          if (strike.kind === 'fan') fan(strike.count, strike.spread, strike.delay, strike.angle, strike.speed);
+          else this.markDanger(enemy, strike.point, strike.radius, strike.delay, enemy.damage * strike.damageScale,
+            strike.linger, strike.innerRadius, { angle: strike.angle, arc: strike.arc });
+        }
+        enemy.windup = plan.windup;
+        enemy.cooldown = plan.cooldown;
+        this.emit({ type: 'cast', kind: plan.cue, text: plan.name, x: enemy.x, z: enemy.z });
         break;
-      case 2:
-        if (pattern % 2 === 0) {
-          for (let i = 0; i < 4; i++) {
-            const angle = i * Math.PI / 2 + (harder ? Math.PI / 4 : 0);
-            this.markDanger(enemy, { x: enemy.x + Math.sin(angle) * 4, z: enemy.z + Math.cos(angle) * 4 }, 2.1, 1.15, enemy.damage * 0.75, 2.1);
-          }
-        } else this.markDanger(enemy, enemy, 4.4, 1.25, enemy.damage * 1.5);
-        break;
+      }
       case 3:
         if (pattern % 3 === 0) this.pendingActions.push({ sourceId: enemy.id, delay: 0.8, type: 'summon', angle: 0, damage: 0, count: harder ? 3 : 2, spread: 0, speed: 0 });
         fan(harder ? 7 : 5, 1.8);
