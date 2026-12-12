@@ -1,4 +1,4 @@
-import { angleDifference, clamp, distance, Random, TAU } from '../core/math';
+import { clamp, distance, Random, TAU } from '../core/math';
 import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkable } from '../core/navigation';
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
@@ -265,7 +265,7 @@ export class GameEngine {
     const slash = this.effect('slash', player, 2.55, 0.24, 0xecc48a, { angle, arc: 2.3 });
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0) continue;
-      if (!this.inEffect(slash, enemy, enemy.radius)) continue;
+      if (!inCombatFootprint(this.state.world, slash, enemy, enemy.radius)) continue;
       this.damageEnemy(enemy, player.damage, 'attack');
       player.mana = Math.min(player.maxMana, player.mana + 3);
       if (!enemy.boss) enemy.stun = Math.max(enemy.stun, 0.11);
@@ -503,7 +503,7 @@ export class GameEngine {
       if (action.type === 'melee') {
         const player = this.state.player;
         const slash = this.effect('slash', enemy, 1.65, 0.25, 0xe29a82, { angle: action.angle, arc: Math.PI * 0.95 });
-        if (this.inEffect(slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
+        if (inCombatFootprint(this.state.world, slash, player, player.radius)) this.damagePlayer(action.damage, 'melee');
       } else if (action.type === 'shot') {
         const kind: Projectile['kind'] = this.state.chapter === 1 ? 'tide' : this.state.chapter === 4 ? 'thorn' : this.state.chapter > 4 ? 'star' : 'bolt';
         for (let i = 0; i < action.count; i++) {
