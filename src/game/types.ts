@@ -141,6 +141,6 @@ export interface FlaskResult {
 }
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
-  flaskResult?: FlaskResult; itemPower?: Item['power'];
+  flaskResult?: FlaskResult; itemPower?: Item['power']; itemSet?: string;
   color?: string; critical?: boolean; kind?: string;
 }

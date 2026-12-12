@@ -89,10 +89,18 @@ export class GameEngine {
   private enterChapter(chapter: number): void {
     this.resetTransient();
     const state = this.state;
+    // Ordinary abandoned loot is still left behind, but unique unclaimed set
+    // pieces follow the descent at the next arrival rather than being erased.
+    const unclaimed = state.loot.filter(drop => equipmentSet(drop.item));
     state.chapter = chapter;
     state.world = createWorld(chapter, state.seed);
     state.phase = 'playing';
-    state.enemies = []; state.projectiles = []; state.effects = []; state.loot = [];
+    state.enemies = []; state.projectiles = []; state.effects = [];
+    state.loot = unclaimed.map((drop, index) => {
+      const spawn = state.world.spawn;
+      const point = nearestWalkable(state.world, { x: spawn.x + (index - (unclaimed.length - 1) / 2), z: spawn.z - 0.55 }, 0.18) ?? spawn;
+      return { ...drop, ...point };
+    });
     state.objective = { seals: 0, totalSeals: 3, bossAwake: false, bossDefeated: false };
     state.checkpoint = { ...state.world.spawn };
     state.discovery.currentRegionId = '';
@@ -112,6 +120,7 @@ export class GameEngine {
       }
     }
     this.emit({ type: 'chapter', text: CHAPTERS[chapter]!.title, kind: String(chapter) });
+    if (unclaimed.length) this.emit({ type: 'toast', kind: 'set-recovered', text: 'Unclaimed set equipment waits at your new arrival.', color: SET_COLOR });
     this.updateDiscovery();
     this.emit({ type: 'save' });
   }
@@ -828,9 +837,10 @@ export class GameEngine {
         // A flask changes F's behavior; never silently activate one on pickup.
         if (!player.equipment[drop.item.slot] && !getLegendaryPotion(drop.item.power) && !equipmentSet(drop.item)) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
         if (getLegendaryPotion(drop.item.power)) collectedFlask = true;
-        if (equipmentSet(drop.item)) collectedSet = true;
-        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: equipmentSet(drop.item) ? SET_COLOR : RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z,
-          ...(drop.item.power ? { itemPower: drop.item.power } : {}) });
+        const set = equipmentSet(drop.item);
+        if (set) collectedSet = true;
+        this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: set ? SET_COLOR : RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z,
+          ...(set ? { itemSet: set.name } : {}), ...(drop.item.power ? { itemPower: drop.item.power } : {}) });
       }
       return false;
     });
@@ -955,7 +965,7 @@ export class GameEngine {
     EQUIPMENT_SETS.forEach((set, index) => {
       const count = equippedSetPieces(player.equipment, set).length;
       for (const bonus of set.thresholds) if ((count >= bonus.pieces) !== (before[index]! >= bonus.pieces)) {
-        this.emit({ type: 'toast', text: `${bonus.name} ${count >= bonus.pieces ? 'active' : 'lost'} · ${count}/${set.pieces.length}`, color: SET_COLOR });
+        this.emit({ type: 'toast', kind: count >= bonus.pieces ? 'set-active' : 'set-lost', text: `${bonus.name} ${count >= bonus.pieces ? 'active' : 'lost'} · ${count}/${set.pieces.length}`, color: SET_COLOR });
       }
     });
     this.emit({ type: 'save' });
@@ -1080,8 +1090,8 @@ export class GameEngine {
     }
     this.updateDiscovery();
     this.emit({ type: 'chapter', text: CHAPTERS[saved.chapter]!.title, kind: 'continue' });
-    this.toast(saved.migratedFrom === 1 ? 'Your earlier journey has been preserved and updated. New memories await.' : 'Journey restored at your last bound ward.', 'loaded');
-    if (saved.migratedFrom === 1) this.emit({ type: 'save', kind: 'migration' });
+    this.toast(saved.migratedFrom === 1 ? 'Your earlier journey has been preserved and updated. New memories await.' : saved.migratedFrom === 2 ? 'Your checkpoint is updated for wearable equipment.' : 'Journey restored at your last bound ward.', 'loaded');
+    if (saved.migratedFrom !== undefined) this.emit({ type: 'save', kind: 'migration' });
     return true;
   }
 

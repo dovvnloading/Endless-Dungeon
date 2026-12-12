@@ -144,9 +144,9 @@ try {
     await rendered();
     assert.equal(await page.locator('[data-node=chapter-subtitle]').textContent(), 'The Last Hearth');
     assert.ok((await snapshot()).enemies > 0);
-    assert.equal((await storedSave()).version, 2);
+    assert.equal((await storedSave()).version, 3);
     await capture('opening-high');
-    record('Fresh descent reaches authored Last Hearth, real encounters and version-2 checkpoint');
+    record('Fresh descent reaches authored Last Hearth, real encounters and version-3 checkpoint');
 
     await preset('balanced');
     const beforeMove = await snapshot();
@@ -248,7 +248,7 @@ try {
     assert.equal(await page.locator('[data-node=chapter-name]').textContent(), fixture.title);
     assert.ok(state.enemies > 0 && state.render.triangles > 1000);
     await capture(`chapter-${fixture.chapter}`);
-    record(`Chapter ${fixture.chapter} restores its valid version-2 checkpoint and distinct live scene`);
+    record(`Chapter ${fixture.chapter} restores its valid version-3 checkpoint and distinct live scene`);
   }
   await restore(chapters[0]); await rendered(); const firstRepeat = await snapshot();
   await restore(chapters[0]); await rendered(); const secondRepeat = await snapshot();

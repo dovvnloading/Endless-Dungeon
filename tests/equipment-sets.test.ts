@@ -4,11 +4,26 @@ import { Random } from '../src/core/math';
 import { GameEngine } from '../src/game/engine';
 import { activeSetBonuses, equipmentSet, equippedSetPieces, EQUIPMENT_SETS, makeWearable, missingSetPieces, rollWearableReward, wearableDefinition, WEARABLES } from '../src/game/equipment-sets';
 import { createPlayer, deriveStats, skillCooldown } from '../src/game/progression';
-import { decodeSave } from '../src/game/save';
+import { decodeSave, type SavePayload } from '../src/game/save';
+import { createWorld } from '../src/game/world';
+import { SAVE_VERSION } from '../src/game/content';
+import { isWalkable } from '../src/core/navigation';
 import { EMPTY_INPUT, type WearableId } from '../src/game/types';
 
 const set = EQUIPMENT_SETS[0]!;
 function piece(id: WearableId, chapter = 2) { return makeWearable(wearableDefinition(id)!, chapter, 5, id + '-instance'); }
+
+function freshAt(chapter: number): GameEngine {
+  const game = new GameEngine(42); game.startNew();
+  const save: SavePayload = JSON.parse(game.serialize());
+  save.chapter = chapter;
+  save.checkpoint = { ...createWorld(chapter, save.seed).spawn };
+  save.enemies = []; save.discovery = { currentRegionId: '', visitedRegionIds: [], memoryIds: [], cacheIds: [] };
+  save.player.level = 5;
+  assert.ok(game.loadSave(JSON.stringify(save)));
+  game.drainEvents();
+  return game;
+}
 
 test('nine authored wearables have distinct identities and bounded stats', () => {
   assert.equal(WEARABLES.length, 9);
@@ -76,7 +91,7 @@ test('eligible boss rewards prefer missing set pieces and respect inventory, gro
 });
 
 test('actual equipment actions protect pieces and set cooldown survives checkpoint restoration', () => {
-  const game = new GameEngine(42); game.startNew();
+  const game = freshAt(2);
   const p = game.state.player;
   const pieces = set.pieces.map(id => piece(id));
   p.inventory.push(...pieces);
@@ -102,14 +117,15 @@ test('actual equipment actions protect pieces and set cooldown survives checkpoi
 });
 
 test('legacy checkpoints default new slots to null and invalid identities/references are rejected', () => {
-  const game = new GameEngine(12); game.startNew();
+  const game = freshAt(0);
   const old = JSON.parse(game.serialize());
+  old.version = 2;
   delete old.player.equipment.helmet; delete old.player.equipment.boots;
   const migrated = decodeSave(JSON.stringify(old));
   assert.ok(migrated);
   assert.equal(migrated.player.equipment.helmet, null);
   assert.equal(migrated.player.equipment.boots, null);
-  const item = piece('vigil-helm');
+  const item = piece('vigil-helm', 0);
   game.state.player.inventory.push(item);
   game.equipItem(item.id);
   const valid = JSON.parse(game.serialize());
@@ -122,4 +138,98 @@ test('legacy checkpoints default new slots to null and invalid identities/refere
     const invalid = structuredClone(valid); mutate(invalid);
     assert.equal(decodeSave(JSON.stringify(invalid)), null);
   }
+});
+
+test('v3 requires all slots; v2 migration retains draft wearables and provenance cannot be forged', () => {
+  const game = freshAt(2);
+  const item = piece('vigil-helm');
+  game.state.player.inventory.push(item);
+  assert.ok(game.equipItem(item.id));
+  const raw = JSON.parse(game.serialize());
+  assert.equal(raw.version, SAVE_VERSION);
+  const missing = structuredClone(raw); delete missing.player.equipment.boots;
+  assert.equal(decodeSave(JSON.stringify(missing)), null);
+  const v2 = structuredClone(missing); v2.version = 2;
+  const migrated = decodeSave(JSON.stringify(v2)); assert.ok(migrated);
+  assert.equal(migrated.migratedFrom, 2);
+  assert.equal(migrated.player.equipment.helmet, item.id);
+  assert.equal(migrated.player.equipment.boots, null);
+  const restored = new GameEngine(1);
+  assert.ok(restored.loadSave(JSON.stringify(v2)));
+  assert.equal(restored.state.player.equipment.helmet?.id, item.id);
+  assert.equal(JSON.parse(restored.serialize()).version, 3);
+  for (const version of [1, 2, 3]) {
+    const forged = { ...raw, version, migratedFrom: 1 };
+    assert.equal(decodeSave(JSON.stringify(forged)), null);
+  }
+  const unknown = structuredClone(raw); unknown.player.equipment.ring = null;
+  assert.equal(decodeSave(JSON.stringify(unknown)), null);
+});
+
+test('set identities are unique across pack and floor, and future chapter wearables are invalid', () => {
+  const game = freshAt(0);
+  const p = game.state.player;
+  p.inventory.push(piece('vigil-helm', 0));
+  const original = JSON.parse(game.serialize());
+  const duplicate = structuredClone(original);
+  duplicate.player.inventory.push({ ...duplicate.player.inventory[1], id: 'second-instance' });
+  assert.equal(decodeSave(JSON.stringify(duplicate)), null);
+  const floor = structuredClone(original);
+  floor.loot.push({ id: floor.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1,
+    item: { ...floor.player.inventory[1], id: 'duplicate-on-floor' } });
+  assert.equal(decodeSave(JSON.stringify(floor)), null);
+  const future = structuredClone(original);
+  future.player.inventory.push(piece('vigil-sabatons'));
+  assert.equal(decodeSave(JSON.stringify(future)), null);
+  const untouched = game.state;
+  assert.equal(game.loadSave(JSON.stringify(floor)), false);
+  assert.equal(game.state, untouched);
+});
+
+test('real loot pickup reserves the last pack slot for a set piece and persists it without auto-equip', () => {
+  const game = freshAt(0);
+  const p = game.state.player;
+  while (p.inventory.length < 35) p.inventory.push({ ...p.inventory[0]!, id: 'filler-' + p.inventory.length });
+  const save: SavePayload = JSON.parse(game.serialize());
+  const helm = piece('vigil-helm', 0);
+  const ordinary = piece('ashcloth-hood', 0);
+  for (const item of [ordinary, helm]) save.loot.push({ id: save.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item });
+  assert.ok(game.loadSave(JSON.stringify(save))); game.drainEvents();
+  game.tick(1 / 60, { ...EMPTY_INPUT });
+  assert.equal(game.state.player.inventory.length, 36);
+  assert.ok(game.state.player.inventory.some(item => item.id === helm.id && item.locked));
+  assert.equal(game.state.player.equipment.helmet, null);
+  assert.ok(game.state.loot.some(drop => drop.item?.id === ordinary.id));
+  assert.equal(game.drainEvents().filter(event => event.type === 'save' && event.kind === 'equipment-set').length, 1);
+  const restored = new GameEngine(1); assert.ok(restored.loadSave(game.serialize()));
+  assert.equal(restored.state.loot.find(drop => drop.item?.id === ordinary.id)?.item?.wearableId, ordinary.wearableId);
+  assert.equal(restored.state.player.equipment.helmet, null);
+});
+
+test('unclaimed unique pieces travel through chapter completion, even with a full pack', () => {
+  const game = freshAt(0);
+  const p = game.state.player;
+  while (p.inventory.length < 36) p.inventory.push({ ...p.inventory[0]!, id: 'filler-' + p.inventory.length });
+  const save: SavePayload = JSON.parse(game.serialize());
+  save.activatedShrines = game.state.world.shrines.map(shrine => shrine.id);
+  save.checkpoint = { x: game.state.world.shrines[0]!.x, z: game.state.world.shrines[0]!.z };
+  save.phase = 'chapter-complete'; save.bossAwake = true; save.bossDefeated = true;
+  const helm = piece('vigil-helm', 0);
+  for (const item of [helm, piece('ashcloth-hood', 0)]) save.loot.push({ id: save.nextId++, kind: 'item', x: save.checkpoint.x, z: save.checkpoint.z, amount: 1, item });
+  assert.ok(game.loadSave(JSON.stringify(save)));
+  assert.ok(game.advanceChapter());
+  assert.equal(game.state.chapter, 1);
+  assert.equal(game.state.loot.length, 1);
+  assert.deepEqual(game.state.loot[0]!.item, helm);
+  assert.equal(game.state.loot[0]!.id, save.loot[0]!.id);
+  assert.ok(isWalkable(game.state.world, game.state.loot[0]!.x, game.state.loot[0]!.z, 0.18));
+  game.tick(1 / 60, { ...EMPTY_INPUT });
+  assert.equal(game.state.player.inventory.length, 36);
+  assert.equal(game.state.loot.length, 1, 'full pack never discards transferred set loot');
+  assert.ok(new GameEngine(1).loadSave(game.serialize()));
+  assert.ok(game.salvageItem('filler-1'));
+  game.tick(1 / 60, { ...EMPTY_INPUT });
+  assert.equal(game.state.loot.length, 0);
+  assert.ok(game.state.player.inventory.some(item => item.id === helm.id));
+  assert.equal(game.state.player.equipment.helmet, null);
 });

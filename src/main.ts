@@ -216,11 +216,11 @@ async function boot(): Promise<void> {
         const point = renderer.project(event.x ?? engine.state.player.x, event.z ?? engine.state.player.z, 2.1);
         if (point.visible && event.amount) ui.damageNumber(point.x, point.y, event.type === 'player-hit' ? `−${Math.round(event.amount)}` : Math.round(event.amount), event.critical);
       }
-      if (event.type === 'toast' && event.text) ui.toast(event.text, 'warning');
+      if (event.type === 'toast' && event.text) ui.toast(event.text, event.kind === 'set-active' || event.kind === 'set-recovered' ? 'success' : 'warning');
       if (['seal', 'boss-kill', 'level-up', 'boss-awake'].includes(event.type) && event.text) ui.toast(event.text, event.type === 'boss-awake' ? 'warning' : 'success');
       if (event.type === 'pickup' && event.kind === 'item' && event.text) {
         const isFlask = Boolean(getLegendaryPotion(event.itemPower));
-        ui.toast(`${event.text} · ${isFlask ? 'Legendary flask · Equip to change F' : 'Added to your equipment'}`, 'success');
+        ui.toast(`${event.text} · ${isFlask ? 'Legendary flask · Equip to change F' : event.itemSet ? event.itemSet + ' · Set piece collected' : 'Added to your equipment'}`, 'success');
       }
       if (event.type === 'chapter') ui.toast(`Chapter ${CHAPTERS[engine.state.chapter].numeral} · ${event.text}`);
       if (event.type === 'save') save();

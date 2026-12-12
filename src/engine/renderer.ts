@@ -496,7 +496,7 @@ export class DungeonRenderer {
       }
     }
     const nearbyLoot = state.loot.filter(drop => drop.item && Math.hypot(drop.x - state.player.x, drop.z - state.player.z) <= 11)
-      .sort((a, b) => Number(Boolean(getLegendaryPotion(b.item?.power))) - Number(Boolean(getLegendaryPotion(a.item?.power))) || a.id - b.id);
+      .sort((a, b) => Number(Boolean(getLegendaryPotion(b.item?.power))) - Number(Boolean(getLegendaryPotion(a.item?.power))) || Number(Boolean(equipmentSet(b.item))) - Number(Boolean(equipmentSet(a.item))) || a.id - b.id);
     const placed: { x: number; y: number; height: number }[] = [];
     for (const drop of nearbyLoot) {
       const item = drop.item!;
@@ -505,9 +505,10 @@ export class DungeonRenderer {
       const flask = getLegendaryPotion(item.power);
       const label = this.label(id, 'loot-label');
       label.classList.toggle('legendary-flask-label', Boolean(flask));
-      const copy = flask ? `${item.name} · Flask` : item.name;
+      const set = equipmentSet(item);
+      const copy = flask ? `${item.name} · Flask` : set ? `${item.name} · Set` : item.name;
       if (label.textContent !== copy) label.textContent = copy;
-      label.style.color = RARITY_COLORS[item.rarity];
+      label.style.color = set ? SET_COLOR : RARITY_COLORS[item.rarity];
       // Four bounded candidate rows; preserve the flask's position first rather
       // than drawing two illegible labels over one another. Beams remain visible.
       const height = flask ? 26 : 18;

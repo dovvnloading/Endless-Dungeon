@@ -822,3 +822,9 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-set-bonuses .ed-set-active { color: #24563c; }
 .ed-filters { flex-wrap: wrap; }
 .ed-filter { flex: 1 0 auto; }
+
+.ed-set-item .ed-item-card-meta { color: #315b40; font-weight: 600; }
+.ed-equipment-slot.ed-set-item small { color: #c3e3ca; }
+.ed-set-item.ed-item-detail-mark { color: #315b40; }
+.ed-set-projection { display: grid; gap: 3px; padding-top: 8px; border-top: 1px solid #64806b66; }
+@media (max-width: 760px) { .ed-set-loadout { grid-column: 1 / -1; } }

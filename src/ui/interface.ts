@@ -1,6 +1,6 @@
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, ITEM_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
-import { salvageValue, skillCooldown } from '../game/progression';
+import { deriveStats, salvageValue, skillCooldown } from '../game/progression';
 import { equipmentSet, equippedSetPieces, EQUIPMENT_SETS, wearableDefinition } from '../game/equipment-sets';
 import { ITEM_SLOTS } from '../game/types';
 import { equippedPotion, flaskResultText, getLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionHealing, POTION_ROLES } from '../game/legendary-potions';
@@ -325,7 +325,11 @@ export class GameUI {
         const tooltip = `${name} · ${skill.key}\n${description}`;
         if (slot.title !== tooltip) slot.title = tooltip;
       }
-      slot.setAttribute('aria-label', `${name}. ${skill.key}. ${description} ${statusText}. ${detailText.toLowerCase()}.`);
+      if (skill.id === 'nova') {
+        const tooltip = `${name} · ${skill.key}\n${description}\n${detailText}${cooldown < skill.cooldown ? ' · The Final Bell active' : ''}`;
+        if (slot.title !== tooltip) slot.title = tooltip;
+      }
+      slot.setAttribute('aria-label', `${name}. ${skill.key}. ${description} ${statusText}. ${detailText.toLowerCase()}.${skill.id === 'nova' && cooldown < skill.cooldown ? ' The Final Bell active.' : ''}`);
       seconds.textContent = remaining > 0.1 ? (remaining > 1 ? Math.ceil(remaining).toString() : remaining.toFixed(1)) : '';
     }
     const ward = state.effects.find(effect => effect.kind === 'potion-ward' && effect.remaining > 0);
@@ -717,7 +721,7 @@ export class GameUI {
         <div class="ed-section-label">Worn equipment <span>05 slots</span></div>
         <div class="ed-loadout">${ITEM_SLOTS.map((slot) => {
           const item = player.equipment[slot];
-          return `<button class="ed-equipment-slot ${item ? `ed-rarity-${item.rarity}` : 'ed-slot-empty'}" data-action="select-equipped" data-id="${escape(item?.id ?? '')}" data-focus-key="slot-${slot}" ${item ? '' : 'disabled'}><span class="ed-equipment-icon">${itemArtwork(item, slot)}</span><span><small>${getLegendaryPotion(item?.power) ? 'Flask · F' : slot}</small><strong>${escape(item?.name ?? 'Nothing equipped')}</strong></span>${item ? icon('chevron', 'ed-equipped-check') : ''}</button>`;
+          return `<button class="ed-equipment-slot ${item ? `ed-rarity-${item.rarity}${equipmentSet(item) ? ' ed-set-item' : ''}` : 'ed-slot-empty'}" data-action="select-equipped" data-id="${escape(item?.id ?? '')}" data-focus-key="slot-${slot}" ${item ? '' : 'disabled'}><span class="ed-equipment-icon">${itemArtwork(item, slot)}</span><span><small>${getLegendaryPotion(item?.power) ? 'Flask · F' : slot}${equipmentSet(item) ? ' · Set' : ''}</small><strong>${escape(item?.name ?? 'Nothing equipped')}</strong></span>${item ? icon('chevron', 'ed-equipped-check') : ''}</button>`;
         }).join('')}</div>
         ${EQUIPMENT_SETS.filter(set => equippedSetPieces(player.equipment, set).length > 0).map(set => `<div class="ed-set-loadout"><strong>${escape(set.name)} · ${equippedSetPieces(player.equipment, set).length}/${set.pieces.length}</strong>${set.thresholds.map(bonus => `<small>${equippedSetPieces(player.equipment, set).length >= bonus.pieces ? 'Active' : 'Locked'} · ${bonus.pieces} pieces</small>`).join('')}</div>`).join('')}
         <div class="ed-gold">${icon('coin')}<strong>${player.gold.toLocaleString()}</strong><span>gold carried</span></div>
@@ -727,7 +731,7 @@ export class GameUI {
         <div class="ed-pack-heading"><div><span class="ed-eyebrow">Carried on the descent</span><h3>Your pack</h3></div><span class="ed-pack-capacity"><strong>${player.inventory.length}</strong> / ${INVENTORY_CAPACITY}</span></div>
         <div class="ed-inventory-heading"><div class="ed-filters" aria-label="Item filters">${['all', 'weapon', 'armor', 'wearable', 'relic', 'flask', 'set'].map((filter) => `<button class="ed-filter${this.inventoryFilter === filter ? ' ed-selected' : ''}" data-action="filter" data-id="${filter}" data-focus-key="filter-${filter}" aria-pressed="${this.inventoryFilter === filter}">${({ all: 'All items', weapon: 'Weapons', armor: 'Armor', wearable: 'Wearables', relic: 'Relics', flask: 'Flasks', set: 'Sets' } as Record<string, string>)[filter]}</button>`).join('')}</div></div>
         <div class="ed-inventory-controls"><label for="ed-item-rarity"><span>Rarity</span><select id="ed-item-rarity" data-inventory="rarity" data-focus-key="item-rarity">${['all', 'common', 'magic', 'rare', 'legendary'].map((rarity) => `<option value="${rarity}" ${this.inventoryRarity === rarity ? 'selected' : ''}>${rarity === 'all' ? 'All rarities' : rarity[0]!.toUpperCase() + rarity.slice(1)}</option>`).join('')}</select></label><label for="ed-item-sort"><span>Sort</span><select id="ed-item-sort" data-inventory="sort" data-focus-key="item-sort">${([['newest', 'Newest first'], ['rarity', 'Highest rarity'], ['level', 'Highest level'], ['name', 'Name']] as const).map(([value, label]) => `<option value="${value}" ${this.inventorySort === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div>
-        <div class="ed-inventory-grid" aria-label="Equipment in your pack">${items.length ? items.map((item) => `<button class="ed-item-card ed-rarity-${item.rarity}${selected?.id === item.id ? ' ed-selected' : ''}" data-action="select-item" data-id="${escape(item.id)}" data-focus-key="item-${escape(item.id)}" aria-pressed="${selected?.id === item.id}" aria-label="${escape(item.name)}, ${item.rarity}, level ${item.level}${equippedIds.has(item.id) ? ', equipped' : ''}${item.locked ? ', protected' : ''}"><span class="ed-item-card-icon">${itemArtwork(item, item.slot)}</span><span class="ed-item-card-copy"><span class="ed-item-card-name">${escape(item.name)}</span><span class="ed-item-card-meta">${getLegendaryPotion(item.power) ? POTION_ROLES[getLegendaryPotion(item.power)!.role] + ' flask' : escape(item.slot)} · ${escape(item.rarity)} · Lv ${item.level}${equipmentSet(item) ? ' · Set' : item.power && !getLegendaryPotion(item.power) ? ' · Power' : ''}</span></span><span class="ed-item-state">${equippedIds.has(item.id) ? `<span class="ed-item-equipped" title="Equipped">${icon('check')}<span>Worn</span></span>` : ''}${item.locked ? `<span class="ed-item-protected" title="Protected from salvage">${icon('lock')}</span>` : ''}</span></button>`).join('') : '<div class="ed-empty-state">Nothing in this part of your pack.<button class="ed-text-button" data-action="reset-filters">Show all equipment</button></div>'}</div>
+        <div class="ed-inventory-grid" aria-label="Equipment in your pack">${items.length ? items.map((item) => `<button class="ed-item-card ed-rarity-${item.rarity}${equipmentSet(item) ? ' ed-set-item' : ''}${selected?.id === item.id ? ' ed-selected' : ''}" data-action="select-item" data-id="${escape(item.id)}" data-focus-key="item-${escape(item.id)}" aria-pressed="${selected?.id === item.id}" aria-label="${escape(item.name)}, ${item.rarity}, level ${item.level}${equipmentSet(item) ? ', ' + escape(equipmentSet(item)!.name) + ' set' : ''}${equippedIds.has(item.id) ? ', equipped' : ''}${item.locked ? ', protected' : ''}"><span class="ed-item-card-icon">${itemArtwork(item, item.slot)}</span><span class="ed-item-card-copy"><span class="ed-item-card-name">${escape(item.name)}</span><span class="ed-item-card-meta">${getLegendaryPotion(item.power) ? POTION_ROLES[getLegendaryPotion(item.power)!.role] + ' flask' : escape(item.slot)} · ${escape(item.rarity)} · Lv ${item.level}${equipmentSet(item) ? ' · ' + escape(equipmentSet(item)!.name) : item.power && !getLegendaryPotion(item.power) ? ' · Power' : ''}</span></span><span class="ed-item-state">${equippedIds.has(item.id) ? `<span class="ed-item-equipped" title="Equipped">${icon('check')}<span>Worn</span></span>` : ''}${item.locked ? `<span class="ed-item-protected" title="Protected from salvage">${icon('lock')}</span>` : ''}</span></button>`).join('') : '<div class="ed-empty-state">Nothing in this part of your pack.<button class="ed-text-button" data-action="reset-filters">Show all equipment</button></div>'}</div>
         <div class="ed-pack-help"><span>${items.length} item${items.length === 1 ? '' : 's'} shown</span><span><kbd>↑</kbd><kbd>↓</kbd> Inspect</span></div>
       </div>
       <aside class="ed-item-detail" aria-label="Selected equipment">${selected ? this.itemDetail(selected, equippedIds.has(selected.id)) : `<div class="ed-empty-inspect">${icon('relic')}<p>Select an item to inspect its properties.</p></div>`}</aside>
@@ -742,21 +746,35 @@ export class GameUI {
     const equipBlocked = !equipped && this.state ? potionEquipBlockedReason(this.state.player, item) : undefined;
     const replacedPower = !equipped && current?.power !== item.power ? ITEM_POWERS.find((entry) => entry.id === current?.power) : undefined;
     const comparison = Boolean(current && !equipped);
-    const equipment = this.state?.player.equipment;
-    const setDetails = equipment ? EQUIPMENT_SETS.filter(set => set === equipmentSet(item) || set === equipmentSet(current)).map(set => {
+    const player = this.state?.player;
+    const equipment = player?.equipment;
+    const setDetails = player && equipment ? EQUIPMENT_SETS.filter(set => set === equipmentSet(item) || set === equipmentSet(current)).map(set => {
       const worn = equippedSetPieces(equipment, set);
-      const preview = equippedSetPieces({ ...equipment, [item.slot]: item }, set);
-      return `<section class="ed-set-bonuses" aria-label="${escape(set.name)} set bonuses"><h4>${escape(set.name)} · ${worn.length}/${set.pieces.length} equipped</h4><ul>${set.pieces.map(id => `<li>${worn.includes(id) ? 'Worn' : 'Missing from loadout'} · ${escape(wearableDefinition(id)?.name)}</li>`).join('')}</ul>${set.thresholds.map(bonus => {
+      const nextEquipment = { ...equipment, [item.slot]: item };
+      const preview = equippedSetPieces(nextEquipment, set);
+      const projected = { ...player, equipment: nextEquipment };
+      deriveStats(projected);
+      const beforeNova = skillCooldown(player, 'nova');
+      const afterNova = skillCooldown(projected, 'nova');
+      const cooldownText = (seconds: number) => String(Math.round(seconds * 100) / 100);
+      const pieceStatus = (id: typeof set.pieces[number]) => {
+        if (worn.includes(id)) return 'Worn';
+        if (player.inventory.some(entry => entry.wearableId === id)) return 'In pack';
+        const def = wearableDefinition(id)!;
+        if (this.state!.chapter < def.chapter) return 'Chapter ' + CHAPTERS[def.chapter]!.numeral;
+        return 'Not collected';
+      };
+      return `<section class="ed-set-bonuses" aria-label="${escape(set.name)} set bonuses"><h4>${escape(set.name)} · ${worn.length}/${set.pieces.length} equipped</h4><ul>${set.pieces.map(id => `<li>${pieceStatus(id)} · ${escape(wearableDefinition(id)?.name)}</li>`).join('')}</ul>${set.thresholds.map(bonus => {
         const active = worn.length >= bonus.pieces;
         const after = preview.length >= bonus.pieces;
         return `<p class="${active ? 'ed-set-active' : ''}"><strong>${bonus.pieces} pieces · ${escape(bonus.name)}</strong><br>${escape(bonus.description)}<br>${active ? 'Active' : 'Inactive'}${!equipped && active !== after ? after ? ' → gains when equipped' : ' → lost when equipped' : ''}</p>`;
-      }).join('')}${!equipped ? `<small>After equipping: ${preview.length}/${set.pieces.length}</small>` : ''}</section>`;
+      }).join('')}${!equipped ? `<div class="ed-set-projection"><strong>After equipping: ${preview.length}/${set.pieces.length}</strong><span data-set-armor>Character armor: ${Math.round(player.armor)} → ${Math.round(projected.armor)}</span><span data-set-nova>Nova cooldown: ${cooldownText(beforeNova)}s → ${cooldownText(afterNova)}s</span></div>` : ''}</section>`;
     }).join('') : '';
     return `<div class="ed-item-detail-scroll" data-item-id="${escape(item.id)}" tabindex="0" role="region" aria-label="${escape(item.name)} properties and comparison" data-focus-key="item-properties">
       <div class="ed-inspection-label"><span>Item inspection</span><span>${equipped ? 'Worn' : item.locked ? 'Protected' : 'In your pack'}</span></div>
-      <div class="ed-item-detail-heading${item.assetId || flask ? ' ed-has-art' : ''}"><div class="ed-item-detail-mark ed-rarity-${item.rarity}">${itemArtwork(item, item.slot)}</div><div><div class="ed-eyebrow ed-rarity-${item.rarity}">${escape(item.rarity)} ${flask ? 'flask' : escape(item.slot)} · Lv ${item.level}</div><h3>${escape(item.name)}</h3></div></div>
+      <div class="ed-item-detail-heading${item.assetId || flask ? ' ed-has-art' : ''}"><div class="ed-item-detail-mark ed-rarity-${item.rarity}${equipmentSet(item) ? ' ed-set-item' : ''}">${itemArtwork(item, item.slot)}</div><div><div class="ed-eyebrow ed-rarity-${item.rarity}">${equipmentSet(item) ? 'Set · ' : ''}${escape(item.rarity)} ${flask ? 'flask' : escape(item.slot)} · Lv ${item.level}</div><h3>${escape(item.name)}</h3></div></div>
       ${flask ? `<section class="ed-relic-power ed-flask-power" aria-label="Legendary flask effects"><div>${icon('flask')}<span>${POTION_ROLES[flask.role]} · F · Chapter ${CHAPTERS[flask.chapter]!.numeral}</span></div><ul>${flask.effects.map(effect => `<li>${escape(effect)}</li>`).join('')}</ul><p>1 of 4 shared charges · 3s cooldown<br>${equipped ? 'Active flask · F' : 'Replaces the F ability when equipped'}<br>Ward refills replenish charges.</p>${!equipped ? `<p class="ed-flask-baseline">Current F: <strong>${escape(currentFlask?.name ?? 'Restorative Flask')}</strong> · ${Math.round((currentFlask?.heal ?? 0.6) * 100)}% life${currentFlask?.criticalBonus ? ` (${Math.round((currentFlask.heal + currentFlask.criticalBonus) * 100)}% critical)` : ''}</p>` : ''}</section>` : ''}
-      <div class="ed-stats-heading"><span>Item bonuses</span><span>${comparison ? 'Change' : ''}</span></div>
+      <div class="ed-stats-heading"><span>Item bonuses</span><span>${comparison ? 'Item change' : ''}</span></div>
       <div class="ed-item-stats">${Object.keys({ ...current?.stats, ...item.stats }).filter((key) => ((item.stats as Record<string, number | undefined>)[key] ?? 0) !== 0 || (!equipped && ((current?.stats as Record<string, number | undefined> | undefined)?.[key] ?? 0) !== 0)).map((key) => {
         const number = (item.stats as Record<string, number | undefined>)[key] ?? 0;
         const previous = (current?.stats as Record<string, number | undefined> | undefined)?.[key] ?? 0;
@@ -928,7 +946,7 @@ export class GameUI {
     this.node('interaction').hidden = !prompt;
     this.node('interaction').classList.toggle('ed-interaction-blocked', Boolean(prompt && !prompt.canUse));
     this.text('interaction-text', prompt?.action ?? '');
-    this.text('interaction-detail', prompt ? (!prompt.canUse ? prompt.reason ?? prompt.name : `${prompt.name}${prompt.cost ? ` · ${prompt.cost} gold` : ''}`) : '');
+    this.text('interaction-detail', prompt ? (prompt.reason ?? `${prompt.name}${prompt.cost ? ` · ${prompt.cost} gold` : ''}`) : '');
   }
 
   private drawMap(): void {
