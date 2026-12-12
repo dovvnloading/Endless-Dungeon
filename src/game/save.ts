@@ -2,6 +2,8 @@ import { MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MAX_LOOT_DROPS, M
 import type { DiscoveryProgress, EnemyKind, GameState, Item, ItemSlot, ItemStats, LootDrop, RunStats, Vec2 } from './types';
 import { createWorld } from './world';
 import { starterDefinition } from './starter-items';
+import { equipmentSet, wearableDefinition } from './equipment-sets';
+import { ITEM_SLOTS } from './types';
 import { getLegendaryPotion } from './legendary-potions';
 
 interface SavedEnemy extends Vec2 { id: number; kind: EnemyKind; elite: boolean; encounterId?: string }
@@ -23,7 +25,7 @@ export function encodeSave(state: GameState, rngState: number, nextId: number): 
     phase: state.phase === 'victory' ? 'victory' : state.phase === 'chapter-complete' ? 'chapter-complete' : 'playing',
     player: {
       level: player.level, xp: player.xp, gold: player.gold, potions: player.potions, talentPoints: player.talentPoints,
-      inventory: player.inventory, equipment: { weapon: player.equipment.weapon?.id ?? null, armor: player.equipment.armor?.id ?? null, relic: player.equipment.relic?.id ?? null }, talents: player.talents,
+      inventory: player.inventory, equipment: { weapon: player.equipment.weapon?.id ?? null, helmet: player.equipment.helmet?.id ?? null, armor: player.equipment.armor?.id ?? null, boots: player.equipment.boots?.id ?? null, relic: player.equipment.relic?.id ?? null }, talents: player.talents,
     },
     enemies: state.enemies.filter(enemy => enemy.hp > 0).map(enemy => ({ id: enemy.id, kind: enemy.kind, elite: enemy.elite, x: enemy.spawnX, z: enemy.spawnZ, ...(enemy.encounterId ? { encounterId: enemy.encounterId } : {}) })),
     activatedShrines: state.world.shrines.filter(shrine => shrine.activated).map(shrine => shrine.id),
@@ -40,7 +42,7 @@ const number = (value: unknown, min: number, max: number, integer = false): valu
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const member = (value: unknown, allowed: readonly string[]): value is string => typeof value === 'string' && allowed.includes(value);
 const position = (value: unknown): value is Vec2 => isRecord(value) && number(value.x, -100, 100) && number(value.z, -100, 100);
-const slots: readonly ItemSlot[] = ['weapon', 'armor', 'relic'];
+const slots = ITEM_SLOTS;
 const statLimits: Record<keyof ItemStats, number> = { damage: 500, maxHp: 1000, armor: 200, critChance: 0.5, manaRegen: 30, moveSpeed: 0.5 };
 
 function validItem(value: unknown): value is Item {
@@ -51,6 +53,12 @@ function validItem(value: unknown): value is Item {
     const definition = starterDefinition(value.assetId);
     if (!definition || definition.slot !== value.slot || value.rarity === 'legendary') return false;
   }
+  if (value.wearableId !== undefined) {
+    const definition = wearableDefinition(value.wearableId);
+    if (!definition || definition.slot !== value.slot || value.assetId !== undefined || value.power !== undefined) return false;
+    const set = equipmentSet({ wearableId: definition.id, slot: definition.slot });
+    if (value.rarity !== (set ? 'rare' : 'magic')) return false;
+  } else if (value.slot === 'helmet' || value.slot === 'boots') return false;
   if (value.power !== undefined && (value.slot !== 'relic' || !member(value.power, ITEM_POWERS.map(power => power.id)))) return false;
   if (getLegendaryPotion(value.power) && value.rarity !== 'legendary') return false;
   for (const [key, stat] of Object.entries(value.stats)) {
@@ -79,6 +87,8 @@ export function decodeSave(serialized: string): SavePayload | null {
   const itemIds = new Set(inventory.map(item => item.id));
   if (itemIds.size !== inventory.length || !isRecord(player.equipment) || !isRecord(player.talents)) return null;
   for (const slot of slots) {
+    // New slots are an additive v2 extension; original three remain required.
+    if ((slot === 'helmet' || slot === 'boots') && player.equipment[slot] === undefined) player.equipment[slot] = null;
     const id = player.equipment[slot];
     if (id !== null && (!text(id, 100) || !inventory.some(item => item.id === id && item.slot === slot))) return null;
   }
@@ -145,6 +155,8 @@ export function decodeSave(serialized: string): SavePayload | null {
   const restoreFlaskCopy = (item: Item) => {
     const potion = getLegendaryPotion(item.power);
     if (potion) { item.name = potion.name; item.description = potion.flavor; }
+    const wearable = wearableDefinition(item.wearableId);
+    if (wearable) { item.name = wearable.name; item.description = wearable.description; }
   };
   inventory.forEach(restoreFlaskCopy);
   for (const drop of value.loot) if (drop.kind === 'item') restoreFlaskCopy(drop.item as Item);

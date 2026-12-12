@@ -140,6 +140,10 @@ Loot uses clear rarity treatments, item names, and useful differences. A higher 
 
 Damage, health, experience, rewards, and affixes must be data-driven. No item may grant a benefit that the combat model does not implement. The UI must display the same derived statistics used by the simulation. Save loading validates item values and progression bounds before applying them.
 
+### Collectible wearable sets
+
+The first wearable expansion introduces helmet and boots alongside chest armor, preserving independent weapon and relic choices. The Last Vigil is a three-piece armor set with a two-piece armor bonus and a complete-set Cinder Nova cooldown modifier. See [the wearable catalog and rules](EQUIPMENT_SETS.md). The first pass uses original interface icons and existing world loot markers; authored worn meshes and human balance review remain separate gates.
+
 ### Legendary flask collection
 
 Legendary flasks are reusable vessels in the existing relic slot, not an extra slot or independent consumable economy. Four chapter-themed vessels per realm alter the F-key ability using the same four charges, three-second cooldown and ward refills. They support five tactical roles: renewal, ward, ember, tempo and rupture. Stronger healing is conditional on critical life; short protection is never additive, and offensive/resource options need a meaningful tactical benefit at full life. Optional bonus drops preserve ordinary equipment and mandatory boss/cache rewards, and prioritize unowned native vessels before earlier ones. Authored fine-voxel silhouettes, contrasting fittings, lore and exact effect readouts communicate each role without requiring color alone. Relic changes involving a flask wait for its shared recovery to finish; rare pickups prioritize a nearby vessel when pack space is scarce, save it promptly, and never auto-equip it. See the [flask catalog and review](LEGENDARY_POTIONS.md) for rules and first-pass tuning. Human playtesting and visual review remain required.

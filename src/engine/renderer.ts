@@ -20,6 +20,7 @@ import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
+import { equipmentSet, SET_COLOR } from '../game/equipment-sets';
 import { getLegendaryPotion } from '../game/legendary-potions';
 import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
@@ -363,7 +364,7 @@ export class DungeonRenderer {
 
   private makeLoot(drop: LootDrop): Group {
     const group = new Group();
-    const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
+    const color = drop.item ? new Color(equipmentSet(drop.item) ? SET_COLOR : RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
     const potion = getLegendaryPotion(drop.item?.power);
     const artId = potion?.id ?? (drop.item && starterArt(drop.item)?.id);
     if (artId) {

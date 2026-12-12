@@ -8,6 +8,8 @@ You are the Ashwarden. Beneath the last cathedral, a buried city is waking aroun
 
 **Current stage: 0.3 · browser release pass · desktop browser · single-player.**
 
+Wearable equipment expansion: [The Last Vigil — set catalog, loot and bonus rules](docs/EQUIPMENT_SETS.md).
+
 This repository contains the game bible, a custom TypeScript gameplay engine, and a compact playable campaign through all seven chapters. The opening production pass expands Chapter I with an authored safe arrival, named places, an optional guarded reliquary, and a more distinctive Bellkeeper encounter. Articulated voxel characters, physical material detail, discoverable memories, and functional relic powers carry through the campaign. Version 0.3 makes that campaign available through GitHub Pages, adds in-game guidance and portable save files, and fixes interrupted click movement and mouse releases.
 
 The standing production ambition is AAA care and physically convincing fine-voxel visuals. This remains a developing game with original procedural art, skeletal animation, synthesized audio, and compact encounters. Full authored chapter depth, final character assets, measured hardware performance, and finished photoreal fidelity remain production work.
