@@ -20,6 +20,7 @@ import { WorldVisual } from './world';
 import { hash3 } from './voxel';
 import { StarterAssetFactory } from './starter-sculpt';
 import { starterArt } from '../game/starter-items';
+import { getLegendaryPotion } from '../game/legendary-potions';
 import { CombatEffectFactory, type EffectVisual } from './combat-effects';
 
 export interface RenderSettings { quality: 'high' | 'balanced' | 'low'; reducedMotion: boolean; cameraShake: number; cameraZoom: number }
@@ -363,9 +364,10 @@ export class DungeonRenderer {
   private makeLoot(drop: LootDrop): Group {
     const group = new Group();
     const color = drop.item ? new Color(RARITY_COLORS[drop.item.rarity]) : new Color(drop.kind === 'gold' ? 0xd3ad69 : 0xb85b4e);
-    const definition = drop.item && starterArt(drop.item);
-    if (definition) {
-      const object = this.starterAssets.create(definition.id);
+    const potion = getLegendaryPotion(drop.item?.power);
+    const artId = potion?.id ?? (drop.item && starterArt(drop.item)?.id);
+    if (artId) {
+      const object = this.starterAssets.create(artId);
       object.rotation.z = 0.45 + (drop.id % 7) * 0.19;
       group.add(object);
     } else {
@@ -451,11 +453,14 @@ export class DungeonRenderer {
     if (event.type === 'cast') {
       if (event.kind === 'nova') { this.emit(x, 0.2, z, 80, 0xffb35b, 6); this.shake = 0.16; }
       if (event.kind === 'dodge') this.emit(x, 0.2, z, 18, 0xa7b2b5, 1.5);
-      if (event.kind === 'potion') this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
+      if (event.kind === 'potion' && !event.color) this.emit(x, 0.7, z, 20, 0xb7c58d, 1.1);
     }
     if (['seal', 'boss-kill', 'level-up'].includes(event.type)) this.emit(x, 0.9, z, 90, 0xecc577, 4);
     if (event.type === 'memory' || event.type === 'cache') this.emit(x, 0.9, z, 24, 0xe1c58a, 1.2);
-    if (event.type === 'relic') this.emit(x, 0.6, z, 20, event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70, 2.5);
+    if (event.type === 'relic') {
+      const potion = getLegendaryPotion(event.kind);
+      this.emit(x, 0.6, z, potion ? 24 : 20, potion?.color ?? (event.kind === 'lance-chain' ? 0x91d4e2 : 0xf1ba70), potion ? 1.7 : 2.5);
+    }
   }
 
   private label(id: string, className: string): HTMLElement {
@@ -497,7 +502,7 @@ export class DungeonRenderer {
       const label = this.label(id, 'loot-label');
       label.style.transform = `translate(${point.x}px,${point.y}px)`;
       label.style.color = RARITY_COLORS[drop.item.rarity];
-      label.textContent = drop.item.name;
+      label.textContent = getLegendaryPotion(drop.item.power) ? `✦ ${drop.item.name} · Flask` : drop.item.name;
       label.hidden = !point.visible;
     }
     for (const item of state.world.interactables) {

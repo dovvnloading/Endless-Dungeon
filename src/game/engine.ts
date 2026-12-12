@@ -3,7 +3,7 @@ import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkabl
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
-import { equippedPotion, potionBlockedReason, POTION_BURST_RADIUS, rollLegendaryPotion } from './legendary-potions';
+import { availablePotionPool, equippedPotion, getLegendaryPotion, potionBlockedReason, potionHealing, POTION_DROP_CHANCE, rollLegendaryPotion } from './legendary-potions';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
@@ -300,12 +300,12 @@ export class GameEngine {
     this.emit({ type: 'cast', kind: 'nova', x: player.x, z: player.z });
   }
 
-  private novaBurst(point: Vec2, radius: number, damage: number, stun: number): void {
-    this.effect('nova', point, radius, 0.65, 0xffbd73);
+  private novaBurst(point: Vec2, radius: number, damage: number, stun: number, color = 0xffbd73, kind = 'nova'): void {
+    this.effect('nova', point, radius, 0.65, color);
     for (const enemy of this.state.enemies) {
       if (enemy.hp <= 0 || distance(point.x, point.z, enemy.x, enemy.z) > radius + enemy.radius || !hasLineOfSight(this.state.world, point, enemy, 0.1)) continue;
-      this.damageEnemy(enemy, damage, 'nova');
-      if (!enemy.boss) enemy.stun = stun;
+      this.damageEnemy(enemy, damage, kind);
+      if (!enemy.boss) enemy.stun = Math.max(enemy.stun, stun);
     }
   }
 
@@ -331,20 +331,24 @@ export class GameEngine {
 
   private usePotion(): void {
     const player = this.state.player;
-    if (player.cooldowns.potion > 0 || potionBlockedReason(player)) return;
+    if (player.cooldowns.potion > 0 || potionBlockedReason(this.state)) return;
     const potion = equippedPotion(player);
+    const before = player.hp;
     player.potions--; player.cooldowns.potion = skillCooldown(player, 'potion');
     player.lastAction = 'potion';
-    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * (potion?.heal ?? 0.6));
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * potionHealing(player, potion));
     if (potion) {
       player.mana = Math.min(player.maxMana, player.mana + player.maxMana * potion.ember);
-      player.invulnerable = Math.max(player.invulnerable, potion.guard);
-      for (const skill of potion.reset) player.cooldowns[skill] = 0;
-      if (potion.burst) this.novaBurst(player, POTION_BURST_RADIUS, player.damage * potion.burst, 0.35);
+      if (potion.guard > player.invulnerable) {
+        player.invulnerable = potion.guard;
+        this.effect('potion-ward', player, 0.95, potion.guard, 0xe8dab1);
+      }
+      for (const skill of potion.reset) player.cooldowns[skill] = Math.max(0, player.cooldowns[skill] - potion.recharge);
+      if (potion.burst) this.novaBurst(player, potion.radius, player.damage * potion.burst, 0.5, potion.color, 'potion-burst');
       this.emit({ type: 'relic', kind: potion.id, text: potion.name, x: player.x, z: player.z });
     }
-    this.effect('heal', player, 1.5, 0.7, potion?.color ?? 0xa9d8a3);
-    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z });
+    if (player.hp > before) this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
+    this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z, ...(potion ? { color: '#' + potion.color.toString(16).padStart(6, '0') } : {}) });
   }
 
   private effect(kind: AreaEffect['kind'], point: Vec2, radius: number, duration: number, color: number, values: Partial<AreaEffect> = {}): AreaEffect {
@@ -643,6 +647,12 @@ export class GameEngine {
     for (const effect of this.state.effects) {
       if (this.state.phase !== 'playing') break;
       effect.remaining -= dt;
+      if (effect.kind === 'potion-ward') {
+        const player = this.state.player;
+        effect.x = player.x; effect.z = player.z;
+        effect.remaining = Math.min(effect.remaining, player.invulnerable);
+        continue;
+      }
       if (effect.remaining <= 0) continue;
       if (effect.damage <= 0) { effect.delay = Math.max(0, effect.delay - dt); continue; }
       if (effect.delay > 0) {
@@ -732,19 +742,28 @@ export class GameEngine {
     const itemRoom = state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS;
     if (enemy.boss || (itemRoom && (enemy.elite || this.random.chance(0.27)))) {
       const id = this.nextId++;
-      const itemId = `relic-${state.seed}-${id}`;
-      const original = rollItem(this.random, state.chapter, player.level, itemId, enemy.boss);
-      // Isolate the additional loot choice from the established combat random stream.
-      // Keep boss rewards and the reserved boss ground slot unchanged.
-      const potionRandom = new Random(this.random.state ^ id ^ 0x9e3779b9);
-      const item = !enemy.boss && potionRandom.chance(enemy.elite ? 0.5 : 0.18)
-        ? rollLegendaryPotion(potionRandom, state.chapter, player.level, itemId) : original;
+      const item = rollItem(this.random, state.chapter, player.level, `relic-${state.seed}-${id}`, enemy.boss);
       const point = nearestWalkable(state.world, { x: enemy.x - 0.4, z: enemy.z + 0.25 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
     }
     if (!enemy.boss && state.loot.filter(drop => drop.kind === 'flask').length < MAX_GROUND_FLASKS && this.random.chance(0.09)) {
       const point = nearestWalkable(state.world, { x: enemy.x, z: enemy.z - 0.4 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id: this.nextId++, kind: 'flask', ...point, amount: 1 });
+    }
+    // Independent bonus loot: original equipment, flask charges and the combat RNG
+    // stay intact. The ordinary cap still reserves the mandatory boss relic.
+    if (state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS) {
+      const potionRandom = new Random(this.random.state ^ enemy.id ^ 0x9e3779b9);
+      const chance = enemy.boss ? POTION_DROP_CHANCE.boss : enemy.elite ? POTION_DROP_CHANCE.elite : POTION_DROP_CHANCE.ordinary;
+      if (potionRandom.chance(chance)) {
+        const pool = availablePotionPool(state);
+        if (pool.length) {
+          const id = this.nextId++;
+          const item = rollLegendaryPotion(potionRandom, state.chapter, player.level, `flask-${state.seed}-${id}`, [...pool]);
+          const point = nearestWalkable(state.world, { x: enemy.x + 0.7, z: enemy.z + 0.55 }, 0.18) ?? { x: enemy.x, z: enemy.z };
+          state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
+        }
+      }
     }
     if (enemy.boss) {
       state.objective.bossDefeated = true; state.world.exit.active = true;
@@ -789,7 +808,8 @@ export class GameEngine {
       } else if (drop.item) {
         if (player.inventory.length >= INVENTORY_CAPACITY) { this.toast('Your pack is full. Salvage an unequipped item to make room.', 'full-pack', 5); return true; }
         player.inventory.push(drop.item); this.state.stats.itemsFound++;
-        if (!player.equipment[drop.item.slot]) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
+        // A flask changes F's behavior; never silently activate one on pickup.
+        if (!player.equipment[drop.item.slot] && !getLegendaryPotion(drop.item.power)) { player.equipment[drop.item.slot] = drop.item; deriveStats(player); }
         this.emit({ type: 'pickup', kind: 'item', text: drop.item.name, color: RARITY_COLORS[drop.item.rarity], x: drop.x, z: drop.z });
       }
       return false;

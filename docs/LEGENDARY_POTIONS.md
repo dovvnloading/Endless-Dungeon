@@ -1,40 +1,51 @@
-# Legendary flasks
+# Legendary flask collection — refinement pass
 
-Equip a flask in the relic slot from Equipment (I), then use F. It replaces the standard 60% heal, consumes one of the same four charges and respects the same 3-second cooldown. A vessel is permanent equipment and can be protected or salvaged when unequipped. Ward refills, chapter transitions and recovery follow the normal flask rules. At full life, use is possible if a listed ember, immunity or cooldown benefit is available; a burst alone does not permit drinking at full life. Immunity never shortens an existing longer protection window. Bursts use the existing 3.2m line-of-sight nova damage path and stagger non-boss enemies for 0.35s. No new saved fields are required.
+## Rules and design intent
 
-When a non-boss equipment drop is awarded, its normal item has an 18% chance (50% for elites) of becoming one of the four flasks native to that chapter. Each native flask is equally likely. Boss and guarded-cache rewards are unchanged. These are tuning values, not playtested balance claims.
+A vessel is permanent relic equipment, not a fifth ability or a second consumable economy. Equip it deliberately from Equipment (I); F spends one of the same four charges and shares the standard three-second cooldown, ward refills, recovery and save rules. Carrying a flask does not activate it. Its modest role-specific item stats compete with ordinary relics; the player gives up their current relic power to change their flask. A normal restorative flask still heals 60%.
 
-| Chapter | Vessel | Life | Ember | Immunity | Cooldown resets | Burst (weapon damage) |
-|---|---|---:|---:|---:|---|---:|
-| The Ashen Threshold | Flask of the Last Hearth | 90% | 0% | 0s | — | 0% |
-| The Ashen Threshold | Bellkeeper’s Blood | 60% | 0% | 1.5s | — | 0% |
-| The Ashen Threshold | Penitent’s Fire | 60% | 35% | 0s | — | 0% |
-| The Ashen Threshold | Vesper’s Last Light | 50% | 0% | 0s | dodge | 90% |
-| The Drowned Archive | Tincture of the Drowned Sun | 75% | 45% | 0s | — | 0% |
-| The Drowned Archive | Archivist’s Living Ink | 50% | 70% | 0s | lance | 0% |
-| The Drowned Archive | Blackwater Pearl Elixir | 55% | 0% | 2s | — | 0% |
-| The Drowned Archive | Tidebreak Draught | 50% | 0% | 0s | — | 160% |
-| The Cinderworks | Furnace Saint’s Ichor | 70% | 30% | 0s | — | 100% |
-| The Cinderworks | Molten Oath | 40% | 0% | 0s | nova | 130% |
-| The Cinderworks | Banked Inferno | 60% | 100% | 0s | — | 0% |
-| The Cinderworks | Cold Iron Cordial | 85% | 0% | 1.2s | — | 0% |
-| The Pale Ossuary | The Regent’s Mercy | 100% | 0% | 0s | — | 0% |
-| The Pale Ossuary | Bone Ward Tincture | 65% | 0% | 2.5s | — | 0% |
-| The Pale Ossuary | Draught of the Last Burial | 55% | 0% | 0s | dodge, lance | 0% |
-| The Pale Ossuary | Ossuary Choir Distillate | 50% | 25% | 0s | — | 180% |
-| The Viridian Wound | Nectar of the First Seed | 85% | 55% | 0s | — | 0% |
-| The Viridian Wound | Thornblood | 60% | 0% | 0s | — | 200% |
-| The Viridian Wound | Heart of the Garden | 70% | 0% | 1.8s | dodge | 0% |
-| The Viridian Wound | Verdant Rebirth | 100% | 0% | 0s | dodge | 0% |
-| The Astral Bastion | Fallen Star Elixir | 55% | 80% | 0s | nova | 0% |
-| The Astral Bastion | Tincture of the False Firmament | 65% | 0% | 3s | — | 0% |
-| The Astral Bastion | Astral Step | 55% | 25% | 1s | dodge, lance | 0% |
-| The Astral Bastion | Starless Comet | 50% | 0% | 0s | lance | 220% |
-| The Hollow Crown | Hollow Ambrosia | 100% | 100% | 0s | — | 0% |
-| The Hollow Crown | The King’s Last Vow | 80% | 0% | 3s | dodge | 0% |
-| The Hollow Crown | Choir’s End | 60% | 50% | 0s | lance, nova | 0% |
-| The Hollow Crown | Dawn Unbound | 70% | 0% | 0s | dodge, lance, nova | 150% |
+Five roles make the choice meaningful: **Renewal** is a recovery specialist; **Ward** buys a short, non-stacking defensive window; **Ember** sacrifices healing for resource recovery; **Tempo** shortens specific ability recovery; **Rupture** converts a charge into a close-range attack. At 35% life or below, certain vessels gain their stated extra heal, measured before drinking. Healing and ember restoration cap at maximum. At full life a flask must offer a real benefit: at least 10% missing ember, a listed skill with at least 0.25s remaining, a reachable burst target, or a nearby threat with a ward that extends protection by over 0.15s. A ward never shortens existing immunity; a dodge does not shorten it either. Bursts hit only living targets within the stated radius plus body radius and line of sight, respect ordinary critical damage, and stagger non-bosses for 0.5s. A stronger existing stun is not overwritten.
 
-## Verification
+Flasks are **additional** bounded item rewards: 8% ordinary kills, 35% elites, guaranteed on boss kills only if there is room under the ordinary item cap and an unowned eligible vessel. Existing equipment, gold, flask-charge drops and mandatory boss/cache rewards are preserved. Pick from missing native vessels first, then missing earlier ones; never future ones. Carried or grounded copies are excluded; selling one makes it eligible again. This is not a permanent collection journal and does not promise that every vessel can be acquired in one run.
 
-The focused simulation suite covers every vessel, item generation, shared charge/cooldown rules, secondary effects, replacement, and save validation. Run `npm run check` and the existing browser review suites; human playtesting and visual review remain required before making balance or presentation claims.
+## Catalog
+
+| Chapter | Vessel | Role | Life (critical) | Ember | Ward | Skill recovery | Burst |
+|---|---|---|---:|---:|---:|---|---:|
+| The Ashen Threshold | Flask of the Last Hearth | renewal | 70% (90%) | 0% | 0s | — | — |
+| The Ashen Threshold | Bellkeeper’s Blood | ward | 45% | 0% | 1.1s | — | — |
+| The Ashen Threshold | Penitent’s Fire | ember | 40% | 55% | 0s | — | — |
+| The Ashen Threshold | Vesper’s Last Light | rupture | 45% | 0% | 0s | dodge −1.55s | 100% / 3.2m |
+| The Drowned Archive | Tincture of the Drowned Sun | renewal | 65% (80%) | 25% | 0s | — | — |
+| The Drowned Archive | Archivist’s Living Ink | tempo | 35% | 65% | 0s | lance −1.05s | — |
+| The Drowned Archive | Blackwater Pearl Elixir | ward | 50% | 0% | 1.25s | — | — |
+| The Drowned Archive | Tidebreak Draught | rupture | 40% | 0% | 0s | — | 145% / 4m |
+| The Cinderworks | Furnace Saint’s Ichor | rupture | 45% | 25% | 0s | — | 125% / 2.8m |
+| The Cinderworks | Molten Oath | tempo | 35% | 0% | 0s | nova −4s | 110% / 3m |
+| The Cinderworks | Banked Inferno | ember | 30% | 100% | 0s | — | — |
+| The Cinderworks | Cold Iron Cordial | ward | 60% | 0% | 0.8s | — | — |
+| The Pale Ossuary | The Regent’s Mercy | renewal | 65% (100%) | 0% | 0s | — | — |
+| The Pale Ossuary | Bone Ward Tincture | ward | 40% (55%) | 0% | 1.35s | — | — |
+| The Pale Ossuary | Draught of the Last Burial | tempo | 55% | 0% | 0s | dodge, lance −1.55s | — |
+| The Pale Ossuary | Ossuary Choir Distillate | rupture | 35% | 35% | 0s | — | 170% / 3.4m |
+| The Viridian Wound | Nectar of the First Seed | renewal | 60% (85%) | 30% | 0s | — | — |
+| The Viridian Wound | Thornblood | rupture | 30% (50%) | 0% | 0s | — | 195% / 3m |
+| The Viridian Wound | Heart of the Garden | ward | 45% | 0% | 1s | dodge −1.55s | — |
+| The Viridian Wound | Verdant Rebirth | renewal | 55% (95%) | 0% | 0s | dodge −1.55s | — |
+| The Astral Bastion | Fallen Star Elixir | tempo | 35% | 55% | 0s | nova −3.5s | — |
+| The Astral Bastion | Tincture of the False Firmament | ward | 50% | 0% | 1.5s | — | — |
+| The Astral Bastion | Astral Step | tempo | 40% | 20% | 0.65s | dodge, lance −1.55s | — |
+| The Astral Bastion | Starless Comet | rupture | 35% | 0% | 0s | lance −1.05s | 220% / 3.6m |
+| The Hollow Crown | Hollow Ambrosia | ember | 60% (100%) | 70% | 0s | — | — |
+| The Hollow Crown | The King’s Last Vow | ward | 55% (70%) | 0% | 1.35s | dodge −1.55s | — |
+| The Hollow Crown | Choir’s End | tempo | 40% | 40% | 0s | lance, nova −4.5s | — |
+| The Hollow Crown | Dawn Unbound | rupture | 45% (65%) | 0% | 0s | dodge, nova −2.6s | 150% / 4m |
+
+## Critique and response
+
+- **Economy:** the initial replacement roll displaced authored opening gear (CI reproduced this). Replaced it with independently seeded bonus loot; the existing ground cap and reserved boss slot remain authoritative. No old assertion was weakened.
+- **Choice quality:** initial variants were often numerical reskins, some dominated the baseline or each other, and three-second immunity on a three-second cooldown threatened encounter reads. Reworked all 28, capped ward duration at 1.5s, introduced critical-life recovery and partial cooldown reductions, tuned item stats by role, and kept important alternatives to full healing.
+- **Control and clarity:** full-health burst flasks were unusable even against a nearby enemy, while a trivial ember deficit could consume a charge. Shared simulation/HUD eligibility now considers meaningful tactical benefits. Pickup cannot silently change F. The inspection puts effect bullets ahead of passive bonuses, gives explicit equip/charge/cooldown instructions, and uses a flask role label in the HUD.
+- **Visual identity:** the initial version used the identical generic flask icon and orange cast burst. The revised seven silhouette profiles, four metal fitting patterns, unique enamel tints, chapter-specific metal palettes and role hallmarks form 28 authored designs. Both world drops and inventory portraits use the exact same fine-voxel geometry; the latter reuse the established CPU studio renderer. Materials are glazed enamel, worn metal and cork, not unimplemented transparent glass. A distinct double-ring tracks live immunity; burst rings use their real radius and vessel tint, and existing reduced-motion particle limits apply.
+- **Audio and feedback:** avoid redundant legendary cast particles; use one chapter-toned chime and a restrained burst cue. Ground labels explicitly identify a flask; item flavor is unique to each vessel.
+- **Remaining evidence:** geometry connectivity, uniqueness and resource reuse tests are included, together with a separate validated browser fixture, native screenshots at 1280/1440/1920, equipment and tooltip checks. These do not replace visual inspection of actual captures or representative human playtesting. The current numerical tuning is a first-pass design hypothesis, not a certified balance result. Existing save version 2 remains valid; no transient effect is persisted. All new art is original procedural geometry.

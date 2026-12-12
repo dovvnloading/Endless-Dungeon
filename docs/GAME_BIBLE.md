@@ -142,7 +142,7 @@ Damage, health, experience, rewards, and affixes must be data-driven. No item ma
 
 ### Legendary flask collection
 
-Legendary flasks are reusable vessels in the existing relic slot, not an extra slot or an independent consumable economy. Four chapter-themed vessels per realm change the F-key ability using the same four-charge pool, three-second cooldown, and ward refills. Benefits include bounded life and ember recovery, brief damage immunity, selected ability cooldown resets and line-of-sight bursts. They compete with existing relic powers, preserve boss and cache rewards, and use the same inventory, protection and save contract. See the [flask catalog](LEGENDARY_POTIONS.md) for tuning values and eligibility. Values are first-pass targets pending player balance review.
+Legendary flasks are reusable vessels in the existing relic slot, not an extra slot or independent consumable economy. Four chapter-themed vessels per realm alter the F-key ability using the same four charges, three-second cooldown and ward refills. They support five tactical roles: renewal, ward, ember, tempo and rupture. Stronger healing is conditional on critical life; short protection is never additive, and offensive/resource options need a meaningful tactical benefit at full life. Optional bonus drops preserve ordinary equipment and mandatory boss/cache rewards, and prioritize unowned native vessels before earlier ones. Authored fine-voxel silhouettes, contrasting fittings, lore and exact effect readouts communicate each role without requiring color alone. See the [flask catalog and review](LEGENDARY_POTIONS.md) for rules and first-pass tuning. Human playtesting and visual review remain required.
 
 ### Failure and recovery
 

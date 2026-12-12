@@ -424,6 +424,43 @@ try {
   assert.ok(Math.abs(cooldownPresentation.fill - cooldownPresentation.remaining / (1.55 * 0.9)) < 0.05, 'Ashstep mask must use the actual Afterimage cooldown rather than its untalented duration');
   assert.match(cooldownPresentation.description, /Ready in [\d.]+s/);
   record('Afterimage updates the live Ashstep cooldown tooltip, mask, and remaining-time description');
+  // A separate validated flask fixture preserves all original inventory/filter assertions.
+  const flaskContext = await newContext(fixture.flaskCheckpoint);
+  await open(flaskContext);
+  await page.getByRole('button', { name: 'Continue your descent', exact: true }).click();
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  await page.keyboard.press('KeyI');
+  await assertPanel('Equipment');
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await selectItem('dawn-unbound');
+    await assertInspection();
+    const power = page.locator('.ed-flask-power');
+    assert.match(await power.textContent(), /3s cooldown/);
+    assert.equal(await power.locator('li').count(), 3);
+    await capture(`legendary-flask-inspection-${viewport.width}`);
+  }
+  await selectItem('last-hearth');
+  const firstPortrait = await page.locator('.ed-item-detail-mark img').getAttribute('src');
+  await selectItem('bellkeepers-blood');
+  assert.notEqual(await page.locator('.ed-item-detail-mark img').getAttribute('src'), firstPortrait);
+  await selectItem('starless-comet');
+  await panelAction('equip').click();
+  assert.equal((await saved()).player.equipment.relic, 'ui-review-starless-comet');
+  await page.keyboard.press('Escape');
+  await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
+  const flaskSlot = page.locator('[data-skill="potion"]');
+  await flaskSlot.hover();
+  await waitState(() => document.querySelector('[data-skill="potion"]').getAttribute('aria-label').includes('Starless Comet'));
+  await assertFullyVisible(flaskSlot.locator('.ed-skill-tooltip'), 'legendary flask tooltip');
+  assert.match(await flaskSlot.locator('.ed-skill-tooltip').textContent(), /220% weapon damage/);
+  await capture('legendary-flask-hud-1920');
+  await page.setViewportSize(viewports[0]);
+  await flaskSlot.hover();
+  await assertFullyVisible(flaskSlot.locator('.ed-skill-tooltip'), 'compact legendary flask tooltip');
+  await capture('legendary-flask-hud-1280');
+  record('legendary vessels have distinct native portraits, an explicit F power, persistent equip and bounded HUD tooltips at desktop sizes');
+  await flaskContext.close();
   assert.deepEqual(report.errors, []);
   record('no browser exceptions or console errors throughout the UI review');
   report.passed = true;

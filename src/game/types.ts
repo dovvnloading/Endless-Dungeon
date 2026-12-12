@@ -111,7 +111,7 @@ export interface Projectile extends Vec2 {
   hostile: boolean; sourceId: number; pierce: number; hitIds: number[]; color: number;
   bouncesRemaining?: number;
 }
-export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard';
+export type EffectKind = 'slash' | 'nova' | 'telegraph' | 'impact' | 'heal' | 'seal' | 'dodge' | 'shockwave' | 'hazard' | 'potion-ward';
 export interface AreaEffect extends Vec2 {
   id: number; kind: EffectKind; radius: number; innerRadius: number;
   angle: number; arc: number; duration: number; remaining: number; delay: number;

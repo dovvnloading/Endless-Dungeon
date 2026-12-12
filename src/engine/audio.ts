@@ -1,3 +1,4 @@
+import { getLegendaryPotion } from '../game/legendary-potions';
 import type { GameEvent, GameState } from '../game/types';
 import { chapterSound, encounterPressure } from './audio-score';
 
@@ -317,9 +318,14 @@ export class AudioEngine {
         this.tone({ duration: 0.18, gain: 0.045, frequency: 152, endFrequency: 83, pan, priority: 1 }, 'triangle');
         this.chime([659.25, 987.77], 0.12, 0.6, 0.035);
         break;
-      case 'relic':
+      case 'relic': {
         if (!this.allow('relic', 0.3)) break;
-        if (event.kind === 'nova-echo') {
+        const flask = getLegendaryPotion(event.kind);
+        if (flask) {
+          const root = chapterSound(flask.chapter).root;
+          this.chime([root * 4, root * 6, root * 8], 0.06, 0.42, 0.025);
+          if (flask.burst) this.noise({ duration: 0.24, gain: 0.065, frequency: 1000, endFrequency: 180, pan, priority: 1 }, 'lowpass');
+        } else if (event.kind === 'nova-echo') {
           this.tone({ duration: 0.37, gain: 0.055, frequency: 147, endFrequency: 45, pan, priority: 1 });
           this.noise({ duration: 0.25, gain: 0.055, frequency: 1100, endFrequency: 200, pan, priority: 1 }, 'lowpass');
         } else if (event.kind === 'lance-chain') {
@@ -329,6 +335,7 @@ export class AudioEngine {
           this.noise({ duration: 0.38, gain: 0.055, frequency: 1400, endFrequency: 450, attack: 0.04, pan, priority: 1 }, 'bandpass');
         }
         break;
+      }
       case 'death':
         this.tone({ duration: 1.2, gain: 0.12, frequency: 110, endFrequency: 41.2, attack: 0.025, priority: 3 });
         this.tone({ duration: 0.9, gain: 0.055, frequency: 164.81, endFrequency: 61.74, attack: 0.03, priority: 3 });
