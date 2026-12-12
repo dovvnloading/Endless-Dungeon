@@ -8,6 +8,7 @@ import { createMaterials, type MaterialSet } from './materials';
 import { hash3, meshVoxels, VoxelVolume } from './voxel';
 import { chamferedCell, dressedSlab } from './geometry';
 import { RealmLandmarks } from './world-landmarks';
+import { planSurfaceDetails, SURFACE_DETAIL_Y, SURFACE_DETAIL_HEIGHT } from './surface-details';
 import { OpeningAtmosphere, type AtmosphereQuality, type LandmarkAtmosphereAnchor } from './atmosphere';
 
 interface Block {
@@ -44,7 +45,7 @@ export class WorldVisual {
   readonly portalMaterial: ShaderMaterial;
   private readonly geometries = new Set<BufferGeometry>();
   private readonly extraMaterials = new Set<MeshBasicMaterial | MeshStandardMaterial | ShaderMaterial>();
-  private readonly batches = new Map<string, { material: MaterialName; smooth: boolean; blocks: Block[] }>();
+  private readonly batches = new Map<string, { material: MaterialName; smooth: boolean; floorDetail: boolean; blocks: Block[] }>();
   private readonly flameMeshes: Mesh[] = [];
   private readonly relics: Mesh[] = [];
   private readonly crystalGeometry: BufferGeometry;
@@ -60,6 +61,7 @@ export class WorldVisual {
     this.crystalGeometry = this.own(meshVoxels(new VoxelVolume([-0.3, -0.6, -0.3], [0.3, 0.65, 0.3], 0.045)
       .fill((x, y, z) => Math.abs(x) / 0.27 + Math.abs(z) / 0.27 + Math.abs(y) / 0.61 < 1, 1)));
     this.buildFloor();
+    this.buildSurfaceDetails();
     this.buildBoundaries();
     this.buildObstacles();
     this.buildLandmarks();
@@ -98,9 +100,9 @@ export class WorldVisual {
 
   private own<T extends BufferGeometry>(geometry: T): T { this.geometries.add(geometry); return geometry; }
 
-  private block(material: MaterialName, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, rz = 0, tint = 1, smooth = true): void {
-    const key = `${material}:${smooth}:${Math.floor(x / 14)}:${Math.floor(z / 14)}`;
-    if (!this.batches.has(key)) this.batches.set(key, { material, smooth, blocks: [] });
+  private block(material: MaterialName, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, rz = 0, tint = 1, smooth = true, floorDetail = false): void {
+    const key = floorDetail ? `surface-detail:${material}` : `${material}:${smooth}:${Math.floor(x / 14)}:${Math.floor(z / 14)}`;
+    if (!this.batches.has(key)) this.batches.set(key, { material, smooth, floorDetail, blocks: [] });
     this.batches.get(key)!.blocks.push({ x, y, z, sx, sy, sz, ry, rz, tint });
   }
 
@@ -138,6 +140,13 @@ export class WorldVisual {
       water.position.y = -0.45;
       this.group.add(water);
       this.water = water;
+    }
+  }
+
+  private buildSurfaceDetails(): void {
+    for (const detail of planSurfaceDetails(this.layout, this.chapter.biome)) {
+      this.block(detail.surface, detail.x, SURFACE_DETAIL_Y, detail.z, detail.width, SURFACE_DETAIL_HEIGHT,
+        detail.depth, detail.yaw, 0, detail.tint, false, true);
     }
   }
 
@@ -422,7 +431,7 @@ export class WorldVisual {
     for (const [key, batch] of this.batches) {
       const mesh = new InstancedMesh(batch.smooth ? round : batch.material === 'floor' ? slab : box, this.materials[batch.material], batch.blocks.length);
       mesh.name = key;
-      mesh.castShadow = batch.material !== 'floor' && batch.material !== 'ember';
+      mesh.castShadow = !batch.floorDetail && batch.material !== 'floor' && batch.material !== 'ember';
       mesh.receiveShadow = true;
       batch.blocks.forEach((b, i) => {
         transform.position.set(b.x, b.y, b.z);
