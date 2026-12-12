@@ -3,6 +3,7 @@ import { findPath, hasLineOfSight, isWalkable, moveWithCollision, nearestWalkabl
 import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MAX_GROUND_FLASKS, MAX_GROUND_GOLD, MAX_GROUND_ITEMS, MEMORIES, RARITY_COLORS, TALENTS } from './content';
 import { createPlayer, createRelic, deriveStats, hasRelicPower, rollItem, salvageValue, skillCooldown, xpRequired } from './progression';
 import { decodeSave, encodeSave } from './save';
+import { equippedPotion, potionBlockedReason, POTION_BURST_RADIUS, rollLegendaryPotion } from './legendary-potions';
 import type { AreaEffect, Enemy, EnemyKind, GameEvent, GameState, InputFrame, ItemSlot, Player, Projectile, SkillId, Vec2 } from './types';
 import { EMPTY_INPUT } from './types';
 import { createWorld, regionAt } from './world';
@@ -314,7 +315,7 @@ export class GameEngine {
     this.trailPatches = 0; this.trailDistance = 0;
     const movement = Math.hypot(input.moveX, input.moveZ);
     this.dodgeVector = movement > 0.1 ? { x: input.moveX / movement, z: input.moveZ / movement } : { x: Math.sin(player.angle), z: Math.cos(player.angle) };
-    player.dodgeTimer = 0.32; player.invulnerable = 0.28;
+    player.dodgeTimer = 0.32; player.invulnerable = Math.max(player.invulnerable, 0.28);
     player.lastAction = 'dodge';
     player.cooldowns.dodge = skillCooldown(player, 'dodge');
     player.attackTimer = 0; this.pendingCleave = null;
@@ -330,11 +331,19 @@ export class GameEngine {
 
   private usePotion(): void {
     const player = this.state.player;
-    if (player.cooldowns.potion > 0 || player.potions <= 0 || player.hp >= player.maxHp) return;
+    if (player.cooldowns.potion > 0 || potionBlockedReason(player)) return;
+    const potion = equippedPotion(player);
     player.potions--; player.cooldowns.potion = skillCooldown(player, 'potion');
     player.lastAction = 'potion';
-    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.6);
-    this.effect('heal', player, 1.5, 0.7, 0xa9d8a3);
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * (potion?.heal ?? 0.6));
+    if (potion) {
+      player.mana = Math.min(player.maxMana, player.mana + player.maxMana * potion.ember);
+      player.invulnerable = Math.max(player.invulnerable, potion.guard);
+      for (const skill of potion.reset) player.cooldowns[skill] = 0;
+      if (potion.burst) this.novaBurst(player, POTION_BURST_RADIUS, player.damage * potion.burst, 0.35);
+      this.emit({ type: 'relic', kind: potion.id, text: potion.name, x: player.x, z: player.z });
+    }
+    this.effect('heal', player, 1.5, 0.7, potion?.color ?? 0xa9d8a3);
     this.emit({ type: 'cast', kind: 'potion', x: player.x, z: player.z });
   }
 
@@ -723,7 +732,13 @@ export class GameEngine {
     const itemRoom = state.loot.filter(drop => drop.kind === 'item').length < MAX_GROUND_ITEMS;
     if (enemy.boss || (itemRoom && (enemy.elite || this.random.chance(0.27)))) {
       const id = this.nextId++;
-      const item = rollItem(this.random, state.chapter, player.level, `relic-${state.seed}-${id}`, enemy.boss);
+      const itemId = `relic-${state.seed}-${id}`;
+      const original = rollItem(this.random, state.chapter, player.level, itemId, enemy.boss);
+      // Isolate the additional loot choice from the established combat random stream.
+      // Keep boss rewards and the reserved boss ground slot unchanged.
+      const potionRandom = new Random(this.random.state ^ id ^ 0x9e3779b9);
+      const item = !enemy.boss && potionRandom.chance(enemy.elite ? 0.5 : 0.18)
+        ? rollLegendaryPotion(potionRandom, state.chapter, player.level, itemId) : original;
       const point = nearestWalkable(state.world, { x: enemy.x - 0.4, z: enemy.z + 0.25 }, 0.18) ?? { x: enemy.x, z: enemy.z };
       state.loot.push({ id, kind: 'item', ...point, item, amount: 1 });
     }

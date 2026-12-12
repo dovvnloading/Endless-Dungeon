@@ -1,3 +1,5 @@
+import type { LegendaryPotionId } from './legendary-potions';
+
 /** The simulation contract. Coordinates are meters on the X/Z ground plane. */
 export interface Vec2 { x: number; z: number }
 export type Phase = 'menu' | 'playing' | 'paused' | 'dead' | 'chapter-complete' | 'victory';
@@ -52,7 +54,7 @@ export interface CacheInteractable extends InteractableBase {
 }
 export type WorldInteractable = MemoryInteractable | CacheInteractable;
 export interface MemoryDefinition { id: string; chapter: number; title: string; text: string }
-export interface RelicPower { id: RelicPowerId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' }
+export interface RelicPower { id: RelicPowerId | LegendaryPotionId; name: string; description: string; skill: 'nova' | 'lance' | 'dodge' | 'potion' }
 export interface DiscoveryProgress {
   currentRegionId: string; visitedRegionIds: string[]; memoryIds: string[]; cacheIds: string[];
 }
@@ -74,7 +76,7 @@ export interface ItemStats {
 export interface Item {
   id: string; name: string; slot: ItemSlot; rarity: Rarity;
   level: number; description: string; stats: ItemStats;
-  power?: RelicPowerId; locked?: boolean; assetId?: StarterAssetId;
+  power?: RelicPowerId | LegendaryPotionId; locked?: boolean; assetId?: StarterAssetId;
 }
 export interface Talent {
   id: string; name: string; branch: 'steel' | 'ember' | 'veil';

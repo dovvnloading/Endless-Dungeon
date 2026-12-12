@@ -1,6 +1,7 @@
-import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, RELIC_POWERS, SKILLS, TALENTS } from '../game/content';
+import { CHAPTERS, FLASK_REFILL_COST, INVENTORY_CAPACITY, MEMORIES, ITEM_POWERS, SKILLS, TALENTS } from '../game/content';
 import { getFlaskRefillPrompt, getInteraction } from '../game/interaction';
 import { salvageValue, skillCooldown } from '../game/progression';
+import { equippedPotion, getLegendaryPotion, potionBlockedReason } from '../game/legendary-potions';
 import type { GameEvent, GameState, Item } from '../game/types';
 import type { CheckpointInspection, CheckpointResult, PreparedCheckpoint } from '../platform/checkpoint-files';
 import { crest, icon, type IconName } from './icons';
@@ -56,6 +57,7 @@ const skillIcons: Record<string, IconName> = {
 const slotIcons: Record<string, IconName> = { weapon: 'sword', armor: 'shield', relic: 'relic' };
 
 function itemArtwork(item: Item | null, slot: Item['slot']): string {
+  if (getLegendaryPotion(item?.power)) return icon('flask');
   const portrait = item && starterPortrait(item);
   // Source is a locally rasterized PNG; no persisted text enters the src attribute.
   return portrait ? '<img class="ed-item-art" src="' + portrait + '" alt="" aria-hidden="true" width="160" height="160">' : icon(slotIcons[slot]!);
@@ -284,6 +286,7 @@ export class GameUI {
     const chapterMemories = MEMORIES.filter((memory) => memory.chapter === state.chapter);
     const recoveredMemories = chapterMemories.filter((memory) => state.discovery.memoryIds.includes(memory.id)).length;
     this.text('memory-progress', `${recoveredMemories} / ${chapterMemories.length} memories`);
+    const activePotion = equippedPotion(player);
     for (const skill of SKILLS) {
       const remaining = player.cooldowns[skill.id];
       const nodes = this.skillNodes.get(skill.id);
@@ -292,15 +295,24 @@ export class GameUI {
       const cooldown = skillCooldown(player, skill.id);
       const statusText = remaining > 0 ? `Ready in ${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`
         : player.mana < skill.cost ? `Requires ${skill.cost} ember`
-        : skill.id === 'potion' && player.potions < 1 ? 'No flasks remaining'
-        : skill.id === 'potion' && player.hp >= player.maxHp ? 'Life is full'
+        : skill.id === 'potion' ? potionBlockedReason(player) ?? 'Ready'
         : 'Ready';
       overlay.style.transform = `scaleY(${Math.min(1, remaining / Math.max(0.01, cooldown))})`;
       slot.classList.toggle('ed-skill-unavailable', statusText !== 'Ready');
       const detailText = `${skill.cost ? `${skill.cost} EMBER · ` : ''}${Math.round(cooldown * 100) / 100}s COOLDOWN`;
       if (details.textContent !== detailText) details.textContent = detailText;
       if (status.textContent !== statusText) status.textContent = statusText;
-      slot.setAttribute('aria-label', `${skill.name}. ${skill.key}. ${skill.description} ${statusText}. ${detailText.toLowerCase()}.`);
+      const name = skill.id === 'potion' ? activePotion?.name ?? skill.name : skill.name;
+      const description = skill.id === 'potion' ? activePotion?.description ?? skill.description : skill.description;
+      if (skill.id === 'potion') {
+        const title = slot.querySelector<HTMLElement>('.ed-skill-tooltip strong')!;
+        const copy = slot.querySelector<HTMLElement>('.ed-skill-tooltip > span')!;
+        if (title.textContent !== name) title.textContent = name;
+        if (copy.textContent !== description) copy.textContent = description;
+        const tooltip = `${name} · ${skill.key}\n${description}`;
+        if (slot.title !== tooltip) slot.title = tooltip;
+      }
+      slot.setAttribute('aria-label', `${name}. ${skill.key}. ${description} ${statusText}. ${detailText.toLowerCase()}.`);
       seconds.textContent = remaining > 0.1 ? (remaining > 1 ? Math.ceil(remaining).toString() : remaining.toFixed(1)) : '';
     }
     const boss = state.enemies.find((enemy) => enemy.boss && enemy.hp > 0);
@@ -700,8 +712,8 @@ export class GameUI {
 
   private itemDetail(item: Item, equipped: boolean): string {
     const current = this.state?.player.equipment[item.slot];
-    const power = RELIC_POWERS.find((entry) => entry.id === item.power);
-    const replacedPower = !equipped && current?.power !== item.power ? RELIC_POWERS.find((entry) => entry.id === current?.power) : undefined;
+    const power = ITEM_POWERS.find((entry) => entry.id === item.power);
+    const replacedPower = !equipped && current?.power !== item.power ? ITEM_POWERS.find((entry) => entry.id === current?.power) : undefined;
     const comparison = Boolean(current && !equipped);
     return `<div class="ed-item-detail-scroll" data-item-id="${escape(item.id)}" tabindex="0" role="region" aria-label="${escape(item.name)} properties and comparison" data-focus-key="item-properties">
       <div class="ed-inspection-label"><span>Item inspection</span><span>${equipped ? 'Worn' : item.locked ? 'Protected' : 'In your pack'}</span></div>
@@ -714,7 +726,7 @@ export class GameUI {
         return `<div data-stat="${escape(key)}"><span>${statLabels[key] ?? escape(key)}</span><strong data-stat-value="${number}">+${formatStat(key, number)}</strong>${comparison ? `<small data-stat-delta="${difference}" class="${difference > 0 ? 'ed-positive' : difference < 0 ? 'ed-negative' : ''}">${difference === 0 ? '—' : `${difference > 0 ? '+' : ''}${formatStat(key, difference)}`}</small>` : ''}</div>`;
       }).join('')}</div>
       ${comparison ? `<p class="ed-comparison-note">If equipped, replaces <strong>${escape(current!.name)}</strong>.</p>` : `<p class="ed-comparison-note">${equipped ? 'These bonuses are included in your character totals.' : `Your ${escape(item.slot)} slot is empty.`}</p>`}
-      ${power ? `<section class="ed-relic-power"><div>${icon(skillIcons[power.skill]!)}<span>Relic power</span></div><h4>${escape(power.name)}</h4><p>${escape(power.description)}</p></section>` : ''}
+      ${power ? `<section class="ed-relic-power"><div>${icon(skillIcons[power.skill]!)}<span>${power.skill === 'potion' ? 'Legendary flask · F' : 'Relic power'}</span></div><h4>${escape(power.name)}</h4><p>${escape(power.description)}</p></section>` : ''}
       ${replacedPower ? `<div class="ed-power-replaced"><strong>Replaces ${escape(replacedPower.name)}</strong><p>${escape(replacedPower.description)}</p><span>This power is lost when the current relic is removed.</span></div>` : ''}
       <p class="ed-item-flavor">${escape(item.description)}</p>
       </div>

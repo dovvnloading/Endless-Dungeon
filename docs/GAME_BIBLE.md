@@ -140,6 +140,10 @@ Loot uses clear rarity treatments, item names, and useful differences. A higher 
 
 Damage, health, experience, rewards, and affixes must be data-driven. No item may grant a benefit that the combat model does not implement. The UI must display the same derived statistics used by the simulation. Save loading validates item values and progression bounds before applying them.
 
+### Legendary flask collection
+
+Legendary flasks are reusable vessels in the existing relic slot, not an extra slot or an independent consumable economy. Four chapter-themed vessels per realm change the F-key ability using the same four-charge pool, three-second cooldown, and ward refills. Benefits include bounded life and ember recovery, brief damage immunity, selected ability cooldown resets and line-of-sight bursts. They compete with existing relic powers, preserve boss and cache rewards, and use the same inventory, protection and save contract. See the [flask catalog](LEGENDARY_POTIONS.md) for tuning values and eligibility. Values are first-pass targets pending player balance review.
+
 ### Failure and recovery
 
 Death must provide an understandable route back into play. The first pass uses checkpoint recovery and automatic saves at documented checkpoints, retaining validated progression according to its save policy. Avoid severe economic loss while encounter balance is still experimental. Production penalties are a later design decision, supported by playtesting rather than genre habit.
