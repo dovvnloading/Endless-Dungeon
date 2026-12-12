@@ -84,7 +84,7 @@ try {
   await download.saveAs(downloadedPath);
   const exported = await readFile(downloadedPath, 'utf8');
   const payload = JSON.parse(exported);
-  assert.equal(payload.version, 2);
+  assert.equal(payload.version, 3);
   assert.deepEqual(payload.player.inventory, JSON.parse(before).player.inventory);
   assert.equal(await stored(), before, 'downloading must not replace the browser checkpoint');
   record('a real new descent downloads a validated checkpoint without changing the save');
@@ -155,7 +155,7 @@ try {
   await page.getByRole('button', { name: 'Replace & continue', exact: true }).click();
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   const migrated = JSON.parse(await stored());
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, 3);
   assert.equal(migrated.player.level, JSON.parse(legacy).player.level);
   assert.deepEqual(migrated.player.inventory, JSON.parse(legacy).player.inventory);
   record('explicit replacement imports and migrates a real version 1 progression fixture');
@@ -217,7 +217,7 @@ try {
   await page.getByRole('button', { name: 'Download save', exact: true }).click();
   const emergency = await emergencyDownload;
   await emergency.saveAs(new URL('checkpoint-storage-unavailable.json', evidence).pathname);
-  assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 2);
+  assert.equal(JSON.parse(await readFile(new URL('checkpoint-storage-unavailable.json', evidence), 'utf8')).version, 3);
   record('unavailable browser storage still permits play and portable save recovery with an explicit warning');
   await page.locator('[data-node="dialog"] [data-action="close"]').click();
   await page.keyboard.press('Escape');

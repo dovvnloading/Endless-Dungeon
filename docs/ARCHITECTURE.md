@@ -124,17 +124,19 @@ Delayed echoes, ricochet target IDs, and trail counters are transient combat sta
 
 ## Persistence and recovery
 
-The current save format is **version 2**. Encoding records the seed, random-stream state, IDs, chapter, player progression, inventory and equipment references, talent ranks, surviving encounter identities, activated ward-seals, boss state, checkpoint, ground loot, run statistics, time, and discovery progress. Items include optional validated power IDs and protection flags.
+The current save format is **version 3**. Encoding records the seed, random-stream state, IDs, chapter, player progression, inventory and equipment references, talent ranks, surviving encounter identities, activated ward-seals, boss state, checkpoint, ground loot, run statistics, time, and discovery progress. Items include optional validated power IDs and protection flags.
 
 Loading validates before mutating the running game. Checks include payload size, supported version, finite bounded numbers, chapter range, valid item slots and stat keys, unique item/enemy IDs, equipment ownership, talent budgets, seal IDs, and consistency between boss and chapter-completion states. Invalid saves return a failure result rather than being partially applied.
 
 Discovery validation accepts only known IDs from the current and earlier chapters, rejects duplicates, and requires a nonempty current region to belong to the current world and its visited list. Item IDs are unique across inventory and ground drops; numeric enemy/drop IDs share a separate validated namespace. Ground rewards are bounded to 96 ordinary item drops plus one reserved boss reward, 64 coalesced gold piles, and 12 flasks. The encoder, production rules, and decoder share these limits.
 
-### Version 1 migration
+### Legacy migrations (versions 1 and 2)
 
 Valid existing version 1 saves pass common progression/item/encounter validation before migration. The decoder starts their discovery record empty, preserving the distinction between progress earned earlier and new lore. A chapter I journey with no bound ward moves its old `(0, 25)` checkpoint to the new arrival `(0, 43)`. If an added discovery collider overlaps a legacy enemy spawn or loot position, restoration may move it to walkable floor within two meters; failure to find valid nearby space rejects the load.
 
-Migration associates legacy enemies with nearby compatible authored encounters where possible. New optional cache guardians are introduced once for an active journey. A migrated save is written as version 2, so subsequent loads preserve those encounter results and never repeat migration. The decoder-only `migratedFrom` marker is rejected in version 2 input and is never emitted in a new save.
+Migration associates legacy enemies with nearby compatible authored encounters where possible. New optional cache guardians are introduced once for an active journey. A migrated save is written as version 3, so subsequent loads preserve those encounter results and never repeat migration. The decoder-only `migratedFrom` marker is rejected in all input and is never emitted in a new save.
+
+Version 2 saves receive empty helmet/boots fields if absent; all five equipment references are required in v3. Wearable identities must match their slot and unlock chapter; duplicate set identities are rejected across inventory and ground loot. Unclaimed set drops travel to walkable arrival floor on chapter advance. V3 checkpoints cannot be loaded by pre-expansion builds; retain an old export if rollback is required.
 
 Restoration is **checkpoint-based**. Transient projectiles, effect timers, individual enemy combat damage, and the exact mid-attack pose are not an exact-world snapshot. Surviving enemies are represented by their identities and spawn positions. Do not change the README to promise exact mid-combat continuation unless the format and restoration logic are extended to provide it.
 
@@ -144,7 +146,7 @@ Browser storage is a boundary concern: unavailable storage, quota failures, malf
 
 The title and pause menus expose Save files. File reads are bounded to 720 KB before allocating their text; the save decoder retains its 180,000-character limit. A separate GameEngine applies the full load contract, including reachable checkpoint and entity positions and supported v1 migration, without touching the live run. The UI previews normalized data and invalidates asynchronous reads when the player closes or changes panels. Only explicit import confirmation applies the serialized candidate, with a second full validation.
 
-Downloads use a JSON Blob and a temporary object URL, which is revoked after the download starts or during application hot disposal. Downloading does not replace browser storage. A confirmed import writes the new checkpoint, refreshes title/scene state, and returns input to the world. If storage rejects the write, the UI clearly reports session-only play and retains the ability to download a portable checkpoint. Save version 2 and the existing storage keys are unchanged.
+Downloads use a JSON Blob and a temporary object URL, which is revoked after the download starts or during application hot disposal. Downloading does not replace browser storage. A confirmed import writes the new checkpoint, refreshes title/scene state, and returns input to the world. If storage rejects the write, the UI clearly reports session-only play and retains the ability to download a portable checkpoint. Save version 3 uses the existing storage keys.
 
 ## Audio lifecycle
 

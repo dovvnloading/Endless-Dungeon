@@ -76,7 +76,7 @@ test('an ordinary-action agent completes and saves the full seven-chapter campai
 
     if (state.time > nextManagement) {
       nextManagement = state.time + 1;
-      for (const slot of ['weapon', 'armor', 'relic'] as const) {
+      for (const slot of ['weapon', 'helmet', 'armor', 'boots', 'relic'] as const) {
         const choices = player.inventory.filter(item => item.slot === slot).sort((a, b) => itemScore(b) - itemScore(a));
         if (choices[0] && itemScore(choices[0]) > itemScore(player.equipment[slot])) game.equipItem(choices[0].id);
       }

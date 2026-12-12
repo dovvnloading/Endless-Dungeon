@@ -97,6 +97,10 @@ jobs:
             name: Legendary flask browser
             command: npm run test:flasks
             timeout: 25
+          - suite: equipment-sets
+            name: Wearable set collection and replacement browser
+            command: npm run test:sets
+            timeout: 25
           - suite: atmosphere
             name: Opening atmosphere browser
             command: npm run test:atmosphere
