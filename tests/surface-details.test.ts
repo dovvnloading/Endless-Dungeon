@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHAPTERS } from '../src/game/content';
 import { createWorld } from '../src/game/world';
-import { planSurfaceDetails, SURFACE_DETAIL_HEIGHT, SURFACE_DETAIL_LIMIT, SURFACE_DETAIL_Y } from '../src/engine/surface-details';
+import { planSurfaceDetails, planBoundaryDetails, BOUNDARY_DETAIL_LIMIT, SURFACE_DETAIL_HEIGHT, SURFACE_DETAIL_LIMIT, SURFACE_DETAIL_Y } from '../src/engine/surface-details';
 
 test('every realm has deterministic, bounded inlays and seeded wear independent of progression state', () => {
   const identities = new Set<string>();
@@ -49,7 +49,7 @@ test('surface marks fit real paving tops, reserve interaction space and never be
         { ...world.spawn, radius: 1.4 }, { ...world.bossSpawn, radius: 6.1 }, { ...world.exit, radius: 2.8 },
         ...world.shrines.map(s => ({ ...s, radius: 1.65 })),
         ...world.interactables.map(s => ({ ...s, radius: 1.5 })),
-        ...world.obstacles.map(o => ({ ...o, radius: o.radius + .45 })),
+        ...world.obstacles.map(o => ({ ...o, radius: Math.max(.75, o.radius) + .45 })),
       ]) assert.ok(Math.hypot(x-p.x, z-p.z) + .000001 >= p.radius + radius);
     }
     const tiles = new Map<string, string>();
@@ -58,5 +58,39 @@ test('surface marks fit real paving tops, reserve interaction space and never be
       assert.ok(!tiles.has(key) || tiles.get(key) === d.kind, 'wear and ornament do not overlap');
       tiles.set(key, d.kind);
     }
+  }
+});
+
+test('wall fittings stay on existing faces or caps in every orientation and realm', () => {
+  for (const chapter of CHAPTERS) for (const [dx, dz] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+    const rear = dx < 0 || dz < 0;
+    const courses = rear ? 7 : 2;
+    let total = 0;
+    for (let edgeId = 0; edgeId < 70; edgeId++) {
+      const edge = { x: 5, z: -5, dx, dz, courses, edgeId };
+      const details = planBoundaryDetails(edge, chapter.biome, 19);
+      assert.deepEqual(planBoundaryDetails(edge, chapter.biome, 19), details);
+      assert.ok(details.length <= 5);
+      if (rear && edgeId % 7 === 0) assert.equal(details.length, 0, 'clear buttresses');
+      for (const d of details) {
+        assert.ok([d.x, d.y, d.z, d.width, d.height, d.depth, d.yaw, d.roll, d.tint].every(Number.isFinite));
+        assert.ok(d.width > 0 && d.height > 0 && d.depth > 0 && d.tint > 0 && d.tint <= 1);
+        const normalOffset = (d.x - edge.x) * dx + (d.z - edge.z) * dz;
+        if (rear) {
+          assert.ok(Math.abs(normalOffset + .244) < .000001);
+          const vertical = (Math.abs(Math.sin(d.roll)) * d.width + Math.abs(Math.cos(d.roll)) * d.height) / 2;
+          assert.ok(d.y - vertical > .25 && d.y + vertical < courses * .27);
+          const tangent = Math.abs((d.x - edge.x) * dz - (d.z - edge.z) * dx);
+          const halfWidth = (Math.abs(Math.cos(d.roll)) * d.width + Math.abs(Math.sin(d.roll)) * d.height) / 2;
+          assert.ok(tangent + halfWidth < .49);
+        } else {
+          assert.equal(normalOffset, 0);
+          assert.ok(d.y - d.height / 2 >= courses * .27 - .0025);
+          assert.ok(d.y + d.height / 2 < courses * .27 + .02);
+        }
+      }
+      total += details.length;
+    }
+    assert.ok(total > 0 && total < BOUNDARY_DETAIL_LIMIT);
   }
 });

@@ -99,7 +99,9 @@ export function planSurfaceDetails(layout: WorldLayout, biome: Biome): SurfaceDe
     { ...layout.exit, radius: 2.8 },
     ...layout.shrines.map(s => ({ ...s, radius: 1.65 })),
     ...layout.interactables.map(s => ({ ...s, radius: 1.5 })),
-    ...layout.obstacles.map(o => ({ ...o, radius: o.radius + .45 })),
+    // Generated pillar radii vary between .60 and .75. Reserve their full envelope
+    // so an architectural inlay does not disappear when only the wear seed changes.
+    ...layout.obstacles.map(o => ({ ...o, radius: Math.max(.75, o.radius) + .45 })),
   ];
   // Same narrow-room precedence as regionAt; do not lay two floors over thresholds.
   const rooms = [...layout.rooms].sort((a, b) => a.w * a.d - b.w * b.d);
@@ -165,27 +167,81 @@ export function planSurfaceDetails(layout: WorldLayout, biome: Biome): SurfaceDe
     // Fine chips and repair scars cluster near walls, where traffic and water
     // collect, with occasional smaller interior marks. No scatter in the protected
     // interaction zones, no per-frame particles, and no independent material allocation.
+    const candidates: { ix: number; iz: number; order: number }[] = [];
     for (let iz = Math.ceil(room.z - room.d / 2); iz < room.z + room.d / 2; iz++) {
-      if (roomCount - beforeWear >= 36) break;
       for (let ix = Math.ceil(room.x - room.w / 2); ix < room.x + room.w / 2; ix++) {
-        if (roomCount - beforeWear >= 36) break;
         const x = ix + .5, z = iz + .5, key = tileKey(x, z);
         if (ornamentTiles.has(key) || wearTiles.has(key) || owner(x, z) !== room) continue;
         const edge = Math.min(room.w / 2 - Math.abs(x - room.x), room.d / 2 - Math.abs(z - room.z));
         const n = grain(ix, iz, layout.seed, 51);
         if (n > (edge < 2.25 ? .24 : .065)) continue;
-        const angle = grain(ix, iz, layout.seed, 81) * Math.PI;
-        const side = grain(ix, iz, layout.seed, 103) < .5 ? -1 : 1;
-        const added = add(room, { x, z, surface: 'darkStone', kind: 'wear', width: .045 + n * .09,
-          depth: .23 + grain(ix, iz, layout.seed, 133) * .25, yaw: angle, tint: .75 + n * .35 });
-        if (!added) continue;
-        wearTiles.add(key);
-        const offset = .21;
-        add(room, { x: x + Math.cos(angle) * side * offset, z: z - Math.sin(angle) * side * offset,
-          surface: craft.wear, kind: 'wear', width: .075, depth: .12 + n * .3,
-          yaw: angle + .28, tint: .56 + grain(ix, iz, layout.seed, 167) * .23 });
+        candidates.push({ ix, iz, order: grain(ix, iz, layout.seed, 191) });
       }
+    }
+    // Rank candidates before enforcing the cap so wear is not biased toward the
+    // first scanned wall. The same coordinate hash keeps reloads stable.
+    candidates.sort((a, b) => a.order - b.order || a.iz - b.iz || a.ix - b.ix);
+    for (const { ix, iz } of candidates) {
+      if (roomCount - beforeWear >= 36) break;
+      const x = ix + .5, z = iz + .5, key = tileKey(x, z);
+      const n = grain(ix, iz, layout.seed, 51);
+      const angle = grain(ix, iz, layout.seed, 81) * Math.PI;
+      const side = grain(ix, iz, layout.seed, 103) < .5 ? -1 : 1;
+      const added = add(room, { x, z, surface: 'darkStone', kind: 'wear', width: .045 + n * .09,
+        depth: .23 + grain(ix, iz, layout.seed, 133) * .25, yaw: angle, tint: .75 + n * .35 });
+      if (!added) continue;
+      wearTiles.add(key);
+      const offset = .21;
+      if (roomCount - beforeWear < 36) add(room, { x: x + Math.cos(angle) * side * offset, z: z - Math.sin(angle) * side * offset,
+        surface: craft.wear, kind: 'wear', width: .075, depth: .12 + n * .3,
+        yaw: angle + .28, tint: .56 + grain(ix, iz, layout.seed, 167) * .23 });
     }
   }
   return details;
+}
+
+export interface BoundaryDetailInput extends Vec2 {
+  dx: number; dz: number; courses: number; edgeId: number;
+}
+export interface BoundaryDetail extends Vec2 {
+  surface: DetailSurface; y: number; width: number; height: number; depth: number;
+  yaw: number; roll: number; tint: number;
+}
+export const BOUNDARY_DETAIL_LIMIT = 420;
+
+/**
+ * Masons' course bands, low-wall cap joints and occasional realm-specific
+ * cartouches. These fit the existing wall thickness and are not new obstacles.
+ * The caller owns the chapter-wide cap and uses the same wall enumeration.
+ */
+export function planBoundaryDetails(edge: BoundaryDetailInput, biome: Biome, seed: number): BoundaryDetail[] {
+  const { x, z, dx, dz, courses, edgeId } = edge;
+  const craft = CRAFT[biome];
+  const result: BoundaryDetail[] = [];
+  const rear = dx < 0 || dz < 0;
+  const yaw = dx ? Math.PI / 2 : 0;
+  const n = grain(Math.floor(x), Math.floor(z), seed, 283 + (dx + 1) * 7 + (dz + 1));
+  if (!rear) {
+    // The wall's existing top is courses * .27 - .0025.
+    if (edgeId % 3 === 1) result.push({ surface: craft.trim, x, z, y: courses * .27 + .004,
+      width: .57, height: .012, depth: .055, yaw, roll: 0, tint: .58 + n * .08 });
+    return result;
+  }
+  // Keep the existing buttresses and their practical lamps clear.
+  if (edgeId % 7 === 0) return result;
+  const faceX = x - dx * .244, faceZ = z - dz * .244;
+  function face(surface: DetailSurface, tangent: number, y: number, width: number, height: number, roll: number, tint: number): void {
+    result.push({ surface, x: faceX + Math.cos(yaw) * tangent, z: faceZ - Math.sin(yaw) * tangent,
+      y, width, height, depth: .012, yaw, roll, tint });
+  }
+  if (edgeId % 5 === 2) {
+    for (const [surface, tx, ty, width, height, angle, tint] of craft.motif) {
+      face(surface, tx, 1.12 + ty, width, height, angle, tint);
+    }
+  } else if (edgeId % 3 === 1) {
+    face(craft.trim, 0, .68, .54, .05, 0, .58 + n * .1);
+    // A quiet offset repair tie, not an arbitrary random color on every brick.
+    if (n > .55) face('darkStone', -.13, 1.48, .14, .055, 0, .81);
+  }
+  return result;
 }
