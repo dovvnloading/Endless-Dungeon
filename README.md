@@ -157,6 +157,9 @@ npm run test:pages
 # Interface hierarchy, keyboard navigation, and native desktop captures
 npm run test:ui
 
+# Isolated legendary flask native portrait, inspection and F-key review
+npm run test:flasks
+
 # Opening fire, smoke, dust, quality presets, and pause/reduced-motion behavior
 npm run test:atmosphere
 

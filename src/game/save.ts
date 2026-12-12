@@ -140,5 +140,13 @@ export function decodeSave(serialized: string): SavePayload | null {
     if (typeof progress.currentRegionId !== 'string' || (progress.currentRegionId !== '' && (!world.regions.some(region => region.id === progress.currentRegionId) || !progress.visitedRegionIds.includes(progress.currentRegionId)))) return null;
     discovery = progress as unknown as DiscoveryProgress;
   }
+  // Stable power identity owns the vessel's name and lore. Older draft checkpoints
+  // keep their rolled stats, instance ID and protection while their copy is refreshed.
+  const restoreFlaskCopy = (item: Item) => {
+    const potion = getLegendaryPotion(item.power);
+    if (potion) { item.name = potion.name; item.description = potion.flavor; }
+  };
+  inventory.forEach(restoreFlaskCopy);
+  for (const drop of value.loot) if (drop.kind === 'item') restoreFlaskCopy(drop.item as Item);
   return { ...value, version: SAVE_VERSION, discovery, ...(sourceVersion === 1 ? { migratedFrom: 1 } : {}) } as unknown as SavePayload;
 }

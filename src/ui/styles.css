@@ -799,3 +799,15 @@ kbd { font: 600 11px var(--ed-sans); }
 .ed-flask-power ul { margin: 8px 0; padding-left: 17px; color: #3b4837; font-size: 12px; line-height: 1.55; }
 .ed-flask-power li + li { margin-top: 4px; }
 .ed-flask-power p { border-top: 1px solid #ae997963; padding-top: 7px; }
+
+/* Keep the flask's state separate from hue and from its passive item bonuses. */
+.ed-flask-critical .ed-skill-name::after { content: ' ✦'; }
+.ed-flask-result { position: absolute; bottom: calc(100% + 32px); left: 50%; transform: translateX(-50%); max-width: 460px; width: max-content; padding: 5px 10px; background: #18231ff0; border: 1px solid #aa9366; color: #f4e7c7; text-align: center; font-size: 12px; line-height: 1.45; pointer-events: none; }
+.ed-flask-result[hidden] { display: none; }
+.ed-skill-slot:hover, .ed-skill-slot:focus-visible { z-index: 3; }
+.ed-skill-tooltip { z-index: 4; }
+.ed-flask-preview { color: #efdfac !important; font-size: 11px !important; letter-spacing: 0; }
+.ed-flask-baseline { margin-top: 7px !important; }
+.ed-item-actions > .ed-equip-blocked { grid-column: 1 / -1; margin: 0; padding: 5px 8px; border-left: 2px solid #a66a42; color: #7b4a2e; font-size: 11px; line-height: 1.4; }
+.ed-filters .ed-filter { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .ed-flask-result { max-width: 310px; } .ed-filters .ed-filter { font-size: 10px; } }

@@ -1,7 +1,8 @@
 import type { Random } from '../core/math';
-import { distance } from '../core/math';
+import { clamp, distance } from '../core/math';
 import { hasLineOfSight } from '../core/navigation';
-import type { Enemy, GameState, Item, Player, RelicPower, SkillId } from './types';
+import type { Enemy, FlaskResult, GameState, Item, Player, RelicPower, SkillId } from './types';
+import { inCombatFootprint } from './combat-footprint';
 
 // Stable IDs and explicit chapter/art fields make reordering the catalog safe.
 export type PotionRole = 'renewal' | 'ward' | 'ember' | 'tempo' | 'rupture';
@@ -158,6 +159,51 @@ export function potionCanReach(state: GameState, enemy: Enemy, radius: number): 
 
 /** Exact shared full-life eligibility, avoiding accidental spending on negligible resource deficits.
  * At injured life any flask can heal. At full life a tactical flask needs a real benefit. */
+/** Read actual incoming threats; harmless impact remnants, the safe hole of a ring
+ * and a projectile flying away do not justify spending a full-health ward. */
+export function potionWardThreat(state: GameState, duration: number): boolean {
+  const p = state.player;
+  if (state.enemies.some(enemy => enemy.stun < duration && potionCanReach(state, enemy, 8))) return true;
+  if (state.projectiles.some(projectile => {
+    if (!projectile.hostile || projectile.damage <= 0 || projectile.life <= 0) return false;
+    const dx = p.x - projectile.x, dz = p.z - projectile.z;
+    const speed2 = projectile.vx ** 2 + projectile.vz ** 2;
+    const nearestTime = speed2 > 0 ? clamp((dx * projectile.vx + dz * projectile.vz) / speed2, 0, Math.min(duration, projectile.life)) : 0;
+    const contact = { x: projectile.x + projectile.vx * nearestTime, z: projectile.z + projectile.vz * nearestTime };
+    return distance(p.x, p.z, contact.x, contact.z) < projectile.radius + p.radius
+      && hasLineOfSight(state.world, projectile, contact, 0.12);
+  })) return true;
+  return state.effects.some(effect => {
+    if (!effect.hostile || effect.damage <= 0 || effect.remaining <= 0 || effect.delay >= effect.remaining) return false;
+    if (effect.delay > 0) {
+      const source = state.enemies.find(enemy => enemy.id === effect.sourceId && enemy.hp > 0);
+      if (!source || source.stun > 0.3) return false;
+    }
+    if (effect.triggered && effect.interval <= 0) return false;
+    const contact = Math.max(effect.delay, effect.triggered ? effect.pulse : 0, 0);
+    return contact <= duration && contact < effect.remaining && inCombatFootprint(state.world, effect, p, p.radius);
+  });
+}
+
+export function potionEquipBlockedReason(player: Player, item: Item): string | undefined {
+  if (item.slot !== 'relic' || player.equipment.relic?.id === item.id) return undefined;
+  if (!equippedPotion(player) && !getLegendaryPotion(item.power)) return undefined;
+  return player.cooldowns.potion > 0.000001
+    ? 'Flask recovering. Resume play to finish its cooldown before changing relics.' : undefined;
+}
+
+/** Feedback is based on actual direct gains (not the theoretical max or subsequent kills). */
+export function flaskResultText(result: FlaskResult): string {
+  const units = (n: number) => n < 1 ? n.toFixed(1) : String(Math.round(n));
+  return [
+    result.healed > 0.001 ? '+' + units(result.healed) + ' life' : '',
+    result.ember > 0.001 ? '+' + units(result.ember) + ' ember' : '',
+    result.ward > 0 ? result.ward + 's ward' : '',
+    result.recovered > 0.001 ? '−' + result.recovered.toFixed(1) + 's skill recovery' : '',
+    result.targets > 0 ? result.targets + (result.targets === 1 ? ' enemy struck' : ' enemies struck') : '',
+  ].filter(Boolean).join(' · ');
+}
+
 export function potionBlockedReason(state: GameState): string | undefined {
   const p = state.player;
   if (p.potions <= 0) return 'No flasks remaining';
@@ -167,11 +213,7 @@ export function potionBlockedReason(state: GameState): string | undefined {
   if (potion.ember > 0 && p.maxMana - p.mana >= p.maxMana * 0.1) return undefined;
   if (potion.reset.some(skill => p.cooldowns[skill] >= 0.25)) return undefined;
   if (potion.burst && state.enemies.some(enemy => potionCanReach(state, enemy, potion.radius))) return undefined;
-  if (potion.guard > p.invulnerable + 0.15 && (
-    state.enemies.some(enemy => potionCanReach(state, enemy, 8)) ||
-    state.projectiles.some(projectile => projectile.hostile && projectile.life > 0 && distance(p.x, p.z, projectile.x, projectile.z) <= 4) ||
-    state.effects.some(effect => effect.hostile && effect.remaining > 0 && distance(p.x, p.z, effect.x, effect.z) <= effect.radius + p.radius)
-  )) return undefined;
+  if (potion.guard > p.invulnerable + 0.15 && potionWardThreat(state, potion.guard)) return undefined;
   return 'Life is full; no useful tactical effect';
 }
 

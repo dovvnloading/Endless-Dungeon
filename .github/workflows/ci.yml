@@ -93,6 +93,10 @@ jobs:
             name: Interface and keyboard browser
             command: npm run test:ui
             timeout: 30
+          - suite: flasks
+            name: Legendary flask browser
+            command: npm run test:flasks
+            timeout: 25
           - suite: atmosphere
             name: Opening atmosphere browser
             command: npm run test:atmosphere

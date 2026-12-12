@@ -134,7 +134,11 @@ export interface GameState {
   discovery: DiscoveryProgress;
 }
 export type GameEventType = 'hit' | 'kill' | 'player-hit' | 'cast' | 'pickup' | 'level-up' | 'seal' | 'boss-awake' | 'boss-kill' | 'chapter' | 'death' | 'toast' | 'save' | 'region' | 'memory' | 'cache' | 'relic';
+export interface FlaskResult {
+  healed: number; ember: number; ward: number; recovered: number; targets: number;
+}
 export interface GameEvent {
   type: GameEventType; x?: number; z?: number; amount?: number; text?: string;
+  flaskResult?: FlaskResult; itemPower?: Item['power'];
   color?: string; critical?: boolean; kind?: string;
 }

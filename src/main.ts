@@ -219,7 +219,7 @@ async function boot(): Promise<void> {
       if (event.type === 'toast' && event.text) ui.toast(event.text, 'warning');
       if (['seal', 'boss-kill', 'level-up', 'boss-awake'].includes(event.type) && event.text) ui.toast(event.text, event.type === 'boss-awake' ? 'warning' : 'success');
       if (event.type === 'pickup' && event.kind === 'item' && event.text) {
-        const isFlask = engine.state.player.inventory.some(item => item.name === event.text && getLegendaryPotion(item.power));
+        const isFlask = Boolean(getLegendaryPotion(event.itemPower));
         ui.toast(`${event.text} · ${isFlask ? 'Legendary flask · Equip to change F' : 'Added to your equipment'}`, 'success');
       }
       if (event.type === 'chapter') ui.toast(`Chapter ${CHAPTERS[engine.state.chapter].numeral} · ${event.text}`);

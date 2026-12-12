@@ -3,9 +3,9 @@ import test from 'node:test';
 import { Random } from '../src/core/math';
 import { hasLineOfSight, isWalkable } from '../src/core/navigation';
 import { GameEngine } from '../src/game/engine';
-import { LEGENDARY_POTIONS, availablePotionPool, equippedPotion, makeLegendaryPotion, potionBlockedReason, rollLegendaryPotion } from '../src/game/legendary-potions';
+import { LEGENDARY_POTIONS, availablePotionPool, equippedPotion, makeLegendaryPotion, potionBlockedReason, potionEquipBlockedReason, potionWardThreat, flaskResultText, rollLegendaryPotion } from '../src/game/legendary-potions';
 import { decodeSave } from '../src/game/save';
-import { EMPTY_INPUT, type Item, type Enemy } from '../src/game/types';
+import { EMPTY_INPUT, type Item, type Enemy, type AreaEffect, type Projectile } from '../src/game/types';
 
 test('28 stable legendary vessels are divided equally across seven seeded loot pools', () => {
   assert.equal(LEGENDARY_POTIONS.length, 28);
@@ -236,4 +236,112 @@ test('catalog values remain bounded and roles preserve meaningful costs', () => 
     if (potion.role === 'ward') assert.ok(potion.guard > 0);
     if (potion.role === 'tempo') assert.ok(potion.recharge > 0);
   }
+});
+
+test('ward recognizes actual incoming danger, not receding bolts or safe holes', () => {
+  const game = new GameEngine(8); game.startNew(); game.state.enemies = [];
+  const potion = equip(game, 'bellkeepers-blood');
+  const p = game.state.player; p.x = 0; p.z = 25; p.hp = p.maxHp; p.invulnerable = 0;
+  const bolt: Projectile = { id: 999, kind: 'bolt', x: 0, z: 23, vx: 0, vz: -5,
+    radius: 0.2, life: 2, damage: 12, hostile: true, sourceId: 123, pierce: 1, hitIds: [], color: 0xffffff };
+  game.state.projectiles = [bolt];
+  assert.equal(potionWardThreat(game.state, potion.guard), false);
+  assert.ok(potionBlockedReason(game.state));
+  bolt.vz = 5;
+  assert.equal(potionWardThreat(game.state, potion.guard), true);
+  assert.equal(potionBlockedReason(game.state), undefined);
+  game.state.projectiles = [];
+  const hazard: AreaEffect = { id: 998, kind: 'hazard', x: p.x, z: p.z, radius: 4, innerRadius: 2,
+    angle: 0, arc: Math.PI * 2, duration: 2, remaining: 2, delay: 0, damage: 25,
+    hostile: true, color: 0xffffff, sourceId: 1, pulse: 0, interval: 0.5, triggered: false };
+  game.state.effects = [hazard];
+  assert.equal(potionWardThreat(game.state, potion.guard), false, 'safe hole does not count');
+  hazard.innerRadius = 0;
+  assert.equal(potionWardThreat(game.state, potion.guard), true);
+  hazard.interval = 0; hazard.triggered = true;
+  assert.equal(potionWardThreat(game.state, potion.guard), false, 'spent impact does not count');
+  hazard.triggered = false; hazard.damage = 0;
+  assert.equal(potionWardThreat(game.state, potion.guard), false, 'cosmetic warning is not damage');
+});
+
+test('flask recovery prevents pause-swapping powers without restricting ordinary equipment', () => {
+  const game = new GameEngine(8); game.startNew(); game.state.enemies = [];
+  equip(game, 'bellkeepers-blood');
+  const p = game.state.player; p.hp *= 0.5; p.invulnerable = 0;
+  const other = makeLegendaryPotion(LEGENDARY_POTIONS[0]!, p.level, 'second-flask');
+  const ordinary: Item = { id: 'ordinary-relic', name: 'Ordinary relic', slot: 'relic', rarity: 'common', level: 1, description: 'Fixture', stats: { maxHp: 1 } };
+  const weapon: Item = { ...p.equipment.weapon!, id: 'spare-weapon' };
+  p.inventory.push(other, ordinary, weapon);
+  game.tick(1 / 60, { ...EMPTY_INPUT, potion: true });
+  game.pause();
+  const remaining = p.cooldowns.potion;
+  assert.ok(potionEquipBlockedReason(p, ordinary));
+  assert.equal(game.equipItem(ordinary.id), false);
+  assert.equal(game.equipItem(other.id), false);
+  assert.equal(game.equipItem(weapon.id), true);
+  game.tick(1, { ...EMPTY_INPUT });
+  assert.equal(p.cooldowns.potion, remaining);
+  game.resume();
+  for (let i = 0; i < 190; i++) game.tick(1 / 60, { ...EMPTY_INPUT });
+  assert.equal(potionEquipBlockedReason(p, other), undefined);
+  assert.ok(game.equipItem(other.id));
+});
+
+test('actual flask result reports capped direct gains, not advertised maximum or later kill healing', () => {
+  const game = new GameEngine(8); game.startNew(); game.state.enemies = [];
+  equip(game, 'hollow-ambrosia');
+  const p = game.state.player;
+  p.hp = p.maxHp - 12; p.mana = p.maxMana - 20;
+  game.tick(1 / 60, { ...EMPTY_INPUT, potion: true });
+  const result = game.drainEvents().find(e => e.flaskResult)?.flaskResult;
+  assert.ok(result);
+  assert.equal(result.healed, 12);
+  assert.ok(Math.abs(result.ember - (20 - p.manaRegen / 60)) < 1e-6);
+  assert.equal(result.targets, 0);
+  assert.match(flaskResultText(result), /\+12 life/);
+  assert.match(flaskResultText(result), /ember/);
+});
+
+test('last inventory slot favors the nearby legendary flask, saves once, and leaves normal gear recoverable', () => {
+  const game = new GameEngine(8); game.startNew(); game.state.enemies = [];
+  const p = game.state.player;
+  while (p.inventory.length < 35) p.inventory.push({ ...p.inventory[0]!, id: 'filler-' + p.inventory.length });
+  const save = JSON.parse(game.serialize());
+  const flask = makeLegendaryPotion(LEGENDARY_POTIONS[0]!, 1, 'nearby-flask');
+  const gear = { ...p.inventory[0]!, id: 'nearby-gear' };
+  save.loot = [{ id: save.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item: gear },
+    { id: save.nextId++, kind: 'item', x: p.x, z: p.z, amount: 1, item: flask }];
+  assert.ok(game.loadSave(JSON.stringify(save)));
+  game.drainEvents();
+  game.tick(1 / 60, { ...EMPTY_INPUT });
+  assert.ok(game.state.player.inventory.some(i => i.id === flask.id));
+  assert.ok(game.state.loot.some(d => d.item?.id === gear.id));
+  assert.equal(equippedPotion(game.state.player), undefined);
+  assert.equal(game.drainEvents().filter(e => e.type === 'save' && e.kind === 'legendary-flask').length, 1);
+  assert.ok(decodeSave(game.serialize()));
+});
+
+test('imported flask identity refreshes lore and name without changing earned instance data', () => {
+  const game = new GameEngine(8); game.startNew();
+  const potion = equip(game, 'last-hearth');
+  const old = game.state.player.equipment.relic!;
+  old.name = 'Earlier draft title'; old.description = 'Earlier draft lore'; old.locked = true;
+  const saved = decodeSave(game.serialize());
+  assert.ok(saved);
+  const restored = saved.player.inventory.find(item => item.id === old.id)!;
+  assert.equal(restored.name, potion.name);
+  assert.equal(restored.description, potion.flavor);
+  assert.deepEqual(restored.stats, old.stats);
+  assert.equal(restored.locked, true);
+  assert.equal(saved.player.equipment.relic, old.id);
+});
+
+test('drinking during a committed attack does not replace its facing/action animation', () => {
+  const game = new GameEngine(8); game.startNew(); game.state.enemies = [];
+  equip(game, 'last-hearth');
+  const p = game.state.player; p.hp *= 0.5; p.lastAction = 'lance'; p.attackTimer = 0.2;
+  game.tick(1 / 60, { ...EMPTY_INPUT, potion: true });
+  assert.equal(p.lastAction, 'lance');
+  assert.ok(p.attackTimer > 0);
+  assert.equal(p.potions, 3);
 });
