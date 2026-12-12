@@ -3,43 +3,103 @@ import { distance } from '../core/math';
 import { hasLineOfSight } from '../core/navigation';
 import type { Enemy, GameState, Item, Player, RelicPower, SkillId } from './types';
 
-// ID, name, role, life %, critical-life bonus %, ember %, ward seconds,
-// affected skills, cooldown reduction seconds, burst damage multiplier, radius,
-// authored vessel silhouette, enamel tint, provenance. Stable IDs are save identities.
-const POTION_DATA = [
-  ["last-hearth","Flask of the Last Hearth","renewal",70,20,0,0,[],0,0,0,0,14191417,"Mara warmed the last cup over embers that could no longer light a room."],
-  ["bellkeepers-blood","Bellkeeper’s Blood","ward",45,0,0,1.1,[],0,0,0,4,10435894,"The bell’s bronze lip carries a dark seam where the keeper swore his oath."],
-  ["penitents-fire","Penitent’s Fire","ember",40,0,55,0,[],0,0,0,2,15445573,"One spark for each name the penitents were forbidden to speak."],
-  ["vespers-last-light","Vesper’s Last Light","rupture",45,0,0,0,["dodge"],1.55,1,3.2,5,16042868,"A little daylight sealed against the century of dark."],
-  ["drowned-sun","Tincture of the Drowned Sun","renewal",65,15,25,0,[],0,0,0,1,7973042,"Sunlight caught on a bronze shelf beneath the flood line."],
-  ["archivists-ink","Archivist’s Living Ink","tempo",35,0,65,0,["lance"],1.05,0,0,2,3169692,"The names return whenever the ink is shaken."],
-  ["blackwater-pearl","Blackwater Pearl Elixir","ward",50,0,0,1.25,[],0,0,0,0,6520192,"A pearl polished by a hundred years of water that never flowed."],
-  ["tidebreak","Tidebreak Draught","rupture",40,0,0,0,[],0,1.45,4,4,4632241,"A bronze decanter bears the crest of the lost dry causeways."],
-  ["saints-ichor","Furnace Saint’s Ichor","rupture",45,0,25,0,[],0,1.25,2.8,6,13325354,"The workers whispered that the Saint’s blood was warmer than the kiln."],
-  ["molten-oath","Molten Oath","tempo",35,0,0,0,["nova"],4,1.1,3,3,16746292,"A heat-blackened flask welded shut during the final shift."],
-  ["banked-inferno","Banked Inferno","ember",30,0,100,0,[],0,0,0,2,15639615,"The flame has no air, yet never runs out of breath."],
-  ["cold-iron","Cold Iron Cordial","ward",60,0,0,0.8,[],0,0,0,5,9151152,"A laborer’s last ration, carried in a cold wrought-iron shell."],
-  ["regents-mercy","The Regent’s Mercy","renewal",65,35,0,0,[],0,0,0,4,14866092,"The court granted no other mercy, not even burial."],
-  ["bone-ward","Bone Ward Tincture","ward",40,15,0,1.35,[],0,0,0,6,11842976,"Ivory ribs protect the small vessel like a silent funeral guard."],
-  ["last-burial","Draught of the Last Burial","tempo",55,0,0,0,["dodge","lance"],1.55,0,0,1,10393727,"The undertaker kept one measure for the journey home."],
-  ["ossuary-choir","Ossuary Choir Distillate","rupture",35,0,35,0,[],0,1.7,3.4,3,12240554,"Seven voices resonate inside the sealed reliquary."],
-  ["first-seed","Nectar of the First Seed","renewal",60,25,30,0,[],0,0,0,0,10532437,"The first seed found a crack in the mortar and refused the circuit."],
-  ["thornblood","Thornblood","rupture",30,20,0,0,[],0,1.95,3,6,9413175,"Every thorn turned toward the wound at the heart of the garden."],
-  ["garden-heart","Heart of the Garden","ward",45,0,0,1,["dodge"],1.55,0,0,1,6401139,"A green heart rests in a cage of roots that are no longer growing."],
-  ["verdant-rebirth","Verdant Rebirth","renewal",55,40,0,0,["dodge"],1.55,0,0,5,12900482,"The gardener’s final proof that life must be allowed to change."],
-  ["fallen-star","Fallen Star Elixir","tempo",35,0,55,0,["nova"],3.5,0,0,3,10065377,"The astronomer caught a false star in the glass of her sextant."],
-  ["false-firmament","Tincture of the False Firmament","ward",50,0,0,1.5,[],0,0,0,2,7108038,"Seven etched lines map the prison that the king called heaven."],
-  ["astral-step","Astral Step","tempo",40,0,20,0.65,["dodge","lance"],1.55,0,0,5,11574504,"A traveler marked a step between the fixed constellations."],
-  ["starless-comet","Starless Comet","rupture",35,0,0,0,["lance"],1.05,2.2,3.6,1,12292560,"A tail of cold silver follows the vessel’s violet heart."],
-  ["hollow-ambrosia","Hollow Ambrosia","ember",60,40,70,0,[],0,0,0,0,15051088,"The king’s draught promises a whole world and leaves a hollow crown."],
-  ["kings-last-vow","The King’s Last Vow","ward",55,15,0,1.35,["dodge"],1.55,0,0,4,11955023,"An iron crown was folded around a single, impossible promise."],
-  ["choirs-end","Choir’s End","tempo",40,0,40,0,["lance","nova"],4.5,0,0,6,13016167,"The final chord is written on a seal that will never ring again."],
-  ["dawn-unbound","Dawn Unbound","rupture",45,20,0,0,["dodge","nova"],2.6,1.5,4,3,16043911,"The first light of morning enters a city that is finally free."],
-] as const;
-
-export type LegendaryPotionId = typeof POTION_DATA[number][0];
-export type PotionRole = typeof POTION_DATA[number][2];
+// Stable IDs and explicit chapter/art fields make reordering the catalog safe.
+export type PotionRole = 'renewal' | 'ward' | 'ember' | 'tempo' | 'rupture';
 type ResettableSkill = Exclude<SkillId, 'attack' | 'potion'>;
+interface PotionSpec {
+  id: string; name: string; chapter: number; role: PotionRole;
+  life: number; critical: number; ember: number; guard: number;
+  reset: readonly ResettableSkill[]; recharge: number; burst: number; radius: number;
+  shape: number; trim: number; color: number; flavor: string;
+}
+const POTION_DATA = [
+  { id: "last-hearth", name: "Flask of the Last Hearth", chapter: 0, role: 'renewal',
+    life: 70, critical: 20, ember: 0, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 0, trim: 0, color: 0xd88b39, flavor: "Mara warmed the last cup over embers that could no longer light a room." },
+  { id: "bellkeepers-blood", name: "Bellkeeper’s Blood", chapter: 0, role: 'ward',
+    life: 45, critical: 0, ember: 0, guard: 1.1, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 4, trim: 1, color: 0x9f3d36, flavor: "The bell’s bronze lip carries a dark seam where the keeper swore his oath." },
+  { id: "penitents-fire", name: "Penitent’s Fire", chapter: 0, role: 'ember',
+    life: 40, critical: 0, ember: 55, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 2, trim: 2, color: 0xebae45, flavor: "One spark for each name the penitents were forbidden to speak." },
+  { id: "vespers-last-light", name: "Vesper’s Last Light", chapter: 0, role: 'rupture',
+    life: 45, critical: 0, ember: 0, guard: 0, reset: ["dodge"], recharge: 1.55, burst: 1, radius: 3.2,
+    shape: 5, trim: 3, color: 0xf4cb74, flavor: "A little daylight sealed against the century of dark." },
+  { id: "drowned-sun", name: "Tincture of the Drowned Sun", chapter: 1, role: 'renewal',
+    life: 65, critical: 15, ember: 25, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 1, trim: 0, color: 0x79a8b2, flavor: "Sunlight caught on a bronze shelf beneath the flood line." },
+  { id: "archivists-ink", name: "Archivist’s Living Ink", chapter: 1, role: 'tempo',
+    life: 35, critical: 0, ember: 65, guard: 0, reset: ["lance"], recharge: 1.05, burst: 0, radius: 0,
+    shape: 2, trim: 1, color: 0x305d9c, flavor: "The names return whenever the ink is shaken." },
+  { id: "blackwater-pearl", name: "Blackwater Pearl Elixir", chapter: 1, role: 'ward',
+    life: 50, critical: 0, ember: 0, guard: 1.25, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 0, trim: 2, color: 0x637d80, flavor: "A pearl polished by a hundred years of water that never flowed." },
+  { id: "tidebreak", name: "Tidebreak Draught", chapter: 1, role: 'rupture',
+    life: 40, critical: 0, ember: 0, guard: 0, reset: [], recharge: 0, burst: 1.45, radius: 4,
+    shape: 4, trim: 3, color: 0x46aeb1, flavor: "A bronze decanter bears the crest of the lost dry causeways." },
+  { id: "saints-ichor", name: "Furnace Saint’s Ichor", chapter: 2, role: 'rupture',
+    life: 45, critical: 0, ember: 25, guard: 0, reset: [], recharge: 0, burst: 1.25, radius: 2.8,
+    shape: 6, trim: 0, color: 0xcb542a, flavor: "The workers whispered that the Saint’s blood was warmer than the kiln." },
+  { id: "molten-oath", name: "Molten Oath", chapter: 2, role: 'tempo',
+    life: 35, critical: 0, ember: 0, guard: 0, reset: ["nova"], recharge: 4, burst: 1.1, radius: 3,
+    shape: 3, trim: 1, color: 0xff8734, flavor: "A heat-blackened flask welded shut during the final shift." },
+  { id: "banked-inferno", name: "Banked Inferno", chapter: 2, role: 'ember',
+    life: 30, critical: 0, ember: 100, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 2, trim: 3, color: 0xeea43f, flavor: "The flame has no air, yet never runs out of breath." },
+  { id: "cold-iron", name: "Cold Iron Cordial", chapter: 2, role: 'ward',
+    life: 60, critical: 0, ember: 0, guard: 0.8, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 5, trim: 0, color: 0x8ba2b0, flavor: "A laborer’s last ration, carried in a cold wrought-iron shell." },
+  { id: "regents-mercy", name: "The Regent’s Mercy", chapter: 3, role: 'renewal',
+    life: 65, critical: 35, ember: 0, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 4, trim: 0, color: 0xe2d6ac, flavor: "The court granted no other mercy, not even burial." },
+  { id: "bone-ward", name: "Bone Ward Tincture", chapter: 3, role: 'ward',
+    life: 40, critical: 15, ember: 0, guard: 1.35, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 6, trim: 1, color: 0xb4b5a0, flavor: "Ivory ribs protect the small vessel like a silent funeral guard." },
+  { id: "last-burial", name: "Draught of the Last Burial", chapter: 3, role: 'tempo',
+    life: 55, critical: 0, ember: 0, guard: 0, reset: ["dodge","lance"], recharge: 1.55, burst: 0, radius: 0,
+    shape: 1, trim: 2, color: 0x9e987f, flavor: "The undertaker kept one measure for the journey home." },
+  { id: "ossuary-choir", name: "Ossuary Choir Distillate", chapter: 3, role: 'rupture',
+    life: 35, critical: 0, ember: 35, guard: 0, reset: [], recharge: 0, burst: 1.7, radius: 3.4,
+    shape: 3, trim: 3, color: 0xbac6aa, flavor: "Seven voices resonate inside the sealed reliquary." },
+  { id: "first-seed", name: "Nectar of the First Seed", chapter: 4, role: 'renewal',
+    life: 60, critical: 25, ember: 30, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 0, trim: 1, color: 0xa0b655, flavor: "The first seed found a crack in the mortar and refused the circuit." },
+  { id: "thornblood", name: "Thornblood", chapter: 4, role: 'rupture',
+    life: 30, critical: 20, ember: 0, guard: 0, reset: [], recharge: 0, burst: 1.95, radius: 3,
+    shape: 6, trim: 2, color: 0x8fa237, flavor: "Every thorn turned toward the wound at the heart of the garden." },
+  { id: "garden-heart", name: "Heart of the Garden", chapter: 4, role: 'ward',
+    life: 45, critical: 0, ember: 0, guard: 1, reset: ["dodge"], recharge: 1.55, burst: 0, radius: 0,
+    shape: 1, trim: 3, color: 0x61ac73, flavor: "A green heart rests in a cage of roots that are no longer growing." },
+  { id: "verdant-rebirth", name: "Verdant Rebirth", chapter: 4, role: 'renewal',
+    life: 55, critical: 40, ember: 0, guard: 0, reset: ["dodge"], recharge: 1.55, burst: 0, radius: 0,
+    shape: 5, trim: 1, color: 0xc4d882, flavor: "The gardener’s final proof that life must be allowed to change." },
+  { id: "fallen-star", name: "Fallen Star Elixir", chapter: 5, role: 'tempo',
+    life: 35, critical: 0, ember: 55, guard: 0, reset: ["nova"], recharge: 3.5, burst: 0, radius: 0,
+    shape: 3, trim: 0, color: 0x9995e1, flavor: "The astronomer caught a false star in the glass of her sextant." },
+  { id: "false-firmament", name: "Tincture of the False Firmament", chapter: 5, role: 'ward',
+    life: 50, critical: 0, ember: 0, guard: 1.5, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 2, trim: 0, color: 0x6c75c6, flavor: "Seven etched lines map the prison that the king called heaven." },
+  { id: "astral-step", name: "Astral Step", chapter: 5, role: 'tempo',
+    life: 40, critical: 0, ember: 20, guard: 0.65, reset: ["dodge","lance"], recharge: 1.55, burst: 0, radius: 0,
+    shape: 5, trim: 2, color: 0xb09ce8, flavor: "A traveler marked a step between the fixed constellations." },
+  { id: "starless-comet", name: "Starless Comet", chapter: 5, role: 'rupture',
+    life: 35, critical: 0, ember: 0, guard: 0, reset: ["lance"], recharge: 1.05, burst: 2.2, radius: 3.6,
+    shape: 1, trim: 1, color: 0xbb91d0, flavor: "A tail of cold silver follows the vessel’s violet heart." },
+  { id: "hollow-ambrosia", name: "Hollow Ambrosia", chapter: 6, role: 'ember',
+    life: 60, critical: 40, ember: 70, guard: 0, reset: [], recharge: 0, burst: 0, radius: 0,
+    shape: 0, trim: 3, color: 0xe5a950, flavor: "The king’s draught promises a whole world and leaves a hollow crown." },
+  { id: "kings-last-vow", name: "The King’s Last Vow", chapter: 6, role: 'ward',
+    life: 55, critical: 15, ember: 0, guard: 1.35, reset: ["dodge"], recharge: 1.55, burst: 0, radius: 0,
+    shape: 4, trim: 2, color: 0xb66b4f, flavor: "An iron crown was folded around a single, impossible promise." },
+  { id: "choirs-end", name: "Choir’s End", chapter: 6, role: 'tempo',
+    life: 40, critical: 0, ember: 40, guard: 0, reset: ["lance","nova"], recharge: 4.5, burst: 0, radius: 0,
+    shape: 6, trim: 3, color: 0xc69c67, flavor: "The final chord is written on a seal that will never ring again." },
+  { id: "dawn-unbound", name: "Dawn Unbound", chapter: 6, role: 'rupture',
+    life: 45, critical: 20, ember: 0, guard: 0, reset: ["dodge","nova"], recharge: 2.6, burst: 1.5, radius: 4,
+    shape: 3, trim: 2, color: 0xf4cf87, flavor: "The first light of morning enters a city that is finally free." },
+] as const satisfies readonly PotionSpec[];
+
+export type LegendaryPotionId = typeof POTION_DATA[number]['id'];
 export const CRITICAL_LIFE = 0.35;
 export const POTION_DROP_CHANCE = { ordinary: 0.08, elite: 0.35, boss: 1 } as const;
 export interface LegendaryPotion extends RelicPower {
@@ -66,7 +126,7 @@ export const POTION_ROLES: Record<PotionRole, string> = {
   renewal: 'Renewal', ward: 'Ward', ember: 'Ember', tempo: 'Tempo', rupture: 'Rupture',
 };
 export const LEGENDARY_POTIONS: readonly LegendaryPotion[] = POTION_DATA.map(
-  ([id, name, role, heal, bonus, ember, guard, reset, recharge, burst, radius, shape, color, flavor], index) => {
+  ({ id, name, chapter, role, life: heal, critical: bonus, ember, guard, reset, recharge, burst, radius, shape, trim, color, flavor }) => {
     const effects = [
       `Restore ${heal}% maximum life${bonus ? ` (${heal + bonus}% at or below 35% life)` : ''}.`,
       ember ? `Restore ${ember}% maximum ember.` : '',
@@ -74,9 +134,9 @@ export const LEGENDARY_POTIONS: readonly LegendaryPotion[] = POTION_DATA.map(
       reset.length ? `Reduce ${reset.map(skill => SKILL_NAMES[skill]).join(' and ')} cooldowns by ${recharge}s.` : '',
       burst ? `${radius}m burst for ${Math.round(burst * 100)}% weapon damage; staggers non-bosses for 0.5s. Requires line of sight.` : '',
     ].filter(Boolean);
-    return { id, name, skill: 'potion', chapter: Math.floor(index / 4), role, heal: heal / 100,
+    return { id, name, skill: 'potion', chapter, role, heal: heal / 100,
       criticalBonus: bonus / 100, ember: ember / 100, guard, reset, recharge, burst, radius, shape,
-      trim: index % 4, color, flavor, effects, description: effects.join(' ') };
+      trim, color, flavor, effects, description: effects.join(' ') };
   },
 );
 const byId = new Map<string, LegendaryPotion>(LEGENDARY_POTIONS.map(potion => [potion.id, potion]));

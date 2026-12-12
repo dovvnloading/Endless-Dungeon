@@ -25,7 +25,10 @@ test('all 28 vessels have distinct closed fine-voxel silhouettes/materials and c
     assert.ok(positions.count > 1000 && positions.count < 100000, potion.name + ': bounded fine voxel geometry');
     assert.equal(params.count, positions.count);
     assert.ok(Array.from(positions.array).every(Number.isFinite));
-    const fingerprint = [potion.color, ...geometry.boundingBox!.min.toArray(), ...geometry.boundingBox!.max.toArray(), positions.count, seen.size].join('/');
+    // Hash physical material placement without palette: a recolor alone cannot pass.
+    let layoutHash = 2166136261;
+    for (const material of volume.data) layoutHash = Math.imul(layoutHash ^ material, 16777619);
+    const fingerprint = [layoutHash, ...geometry.boundingBox!.min.toArray(), ...geometry.boundingBox!.max.toArray(), positions.count, seen.size].join('/');
     assert.ok(!fingerprints.has(fingerprint), potion.name + ': distinct material/silhouette identity');
     fingerprints.add(fingerprint);
     geometry.dispose();

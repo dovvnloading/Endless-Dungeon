@@ -494,16 +494,30 @@ export class DungeonRenderer {
         name.textContent = enemy.name;
       }
     }
-    for (const drop of state.loot) {
-      if (!drop.item || Math.hypot(drop.x - state.player.x, drop.z - state.player.z) > 11) continue;
-      const id = `loot-${drop.id}`;
-      active.add(id);
+    const nearbyLoot = state.loot.filter(drop => drop.item && Math.hypot(drop.x - state.player.x, drop.z - state.player.z) <= 11)
+      .sort((a, b) => Number(Boolean(getLegendaryPotion(b.item?.power))) - Number(Boolean(getLegendaryPotion(a.item?.power))) || a.id - b.id);
+    const placed: { x: number; y: number; height: number }[] = [];
+    for (const drop of nearbyLoot) {
+      const item = drop.item!;
+      const id = `loot-${drop.id}`; active.add(id);
       const point = this.project(drop.x, drop.z, 0.7);
+      const flask = getLegendaryPotion(item.power);
       const label = this.label(id, 'loot-label');
-      label.style.transform = `translate(${point.x}px,${point.y}px)`;
-      label.style.color = RARITY_COLORS[drop.item.rarity];
-      label.textContent = getLegendaryPotion(drop.item.power) ? `✦ ${drop.item.name} · Flask` : drop.item.name;
-      label.hidden = !point.visible;
+      label.classList.toggle('legendary-flask-label', Boolean(flask));
+      const copy = flask ? `${item.name} · Flask` : item.name;
+      if (label.textContent !== copy) label.textContent = copy;
+      label.style.color = RARITY_COLORS[item.rarity];
+      // Four bounded candidate rows; preserve the flask's position first rather
+      // than drawing two illegible labels over one another. Beams remain visible.
+      const height = flask ? 26 : 18;
+      const y = [0, -24, -48, -72].map(offset => point.y + offset)
+        .find(candidate => candidate >= height && !placed.some(other =>
+          Math.abs(other.x - point.x) < 204 && Math.abs(other.y - candidate) < Math.max(height, other.height)));
+      label.hidden = !point.visible || y === undefined;
+      if (point.visible && y !== undefined) {
+        label.style.transform = `translate(${point.x}px,${y}px)`;
+        placed.push({ x: point.x, y, height });
+      }
     }
     for (const item of state.world.interactables) {
       if (item.used || Math.hypot(item.x - state.player.x, item.z - state.player.z) > 9) continue;

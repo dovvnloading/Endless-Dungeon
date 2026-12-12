@@ -431,14 +431,54 @@ try {
   await waitState(() => window.__ENDLESS_DUNGEON__.snapshot().phase === 'playing');
   await page.keyboard.press('KeyI');
   await assertPanel('Equipment');
+  // Render a contact sheet from the *actual* inventory portraits, not reference art.
+  assert.equal(await page.locator('.ed-item-card .ed-item-art').count(), 28);
+  const atlas = await page.evaluate(async (flasks) => {
+    await document.fonts.ready;
+    const canvas = document.createElement('canvas'); canvas.width = 1000; canvas.height = 7 * 202 + 58;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#e8e0cf'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#31412f'; ctx.font = '600 24px Manrope, sans-serif'; ctx.fillText('LEGENDARY VESSELS — IN-GAME PORTRAITS', 22, 36);
+    for (let i = 0; i < flasks.length; i++) {
+      const flask = flasks[i], img = document.querySelector(`.ed-item-card[data-id="ui-review-${flask.id}"] img`);
+      await img.decode();
+      if (img.naturalWidth !== 160) throw Error('Invalid portrait: ' + flask.id);
+      const x = 8 + (i % 4) * 248, y = 48 + Math.floor(i / 4) * 202;
+      ctx.strokeStyle = '#aa9d7c'; ctx.strokeRect(x + 4, y + 4, 240, 194);
+      ctx.drawImage(img, x + 49, y + 8, 150, 150);
+      ctx.fillStyle = '#304430'; ctx.textAlign = 'center'; ctx.font = '600 12px Manrope, sans-serif';
+      ctx.fillText(flask.name, x + 124, y + 170, 228);
+      ctx.font = '11px Manrope, sans-serif'; ctx.fillStyle = '#6a5a42';
+      ctx.fillText('CH ' + (flask.chapter + 1) + ' · ' + flask.role.toUpperCase(), x + 124, y + 186, 228);
+    }
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, fixture.flasks);
+  writeFileSync(new URL('legendary-flask-atlas.png', output), Buffer.from(atlas, 'base64'));
+  report.captures.push({ file: 'legendary-flask-atlas.png', method: 'Native inventory portrait PNGs assembled into a contact sheet' });
+  checkpoint();
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await selectItem('dawn-unbound');
-    await assertInspection();
+    await page.locator('.ed-item-detail-scroll').evaluate(node => { node.scrollTop = 0; });
+    const art = await assertFullyVisible(page.locator('.ed-item-detail-mark .ed-item-art'), 'flask portrait');
+    assert.ok(art.width >= 96 && art.height >= 96);
+    await assertFullyVisible(page.locator('.ed-item-detail h3'), 'flask name');
     const power = page.locator('.ed-flask-power');
     assert.match(await power.textContent(), /3s cooldown/);
     assert.equal(await power.locator('li').count(), 3);
     await capture(`legendary-flask-inspection-${viewport.width}`);
+    for (const line of await power.locator('li').all()) {
+      await line.scrollIntoViewIfNeeded();
+      await assertFullyVisible(line, 'flask effect line');
+    }
+    const lastStat = page.locator('.ed-item-stats > div').last();
+    await lastStat.scrollIntoViewIfNeeded();
+    await assertFullyVisible(lastStat, 'flask passive bonus');
+    await assertFullyVisible(page.locator('.ed-item-actions'), 'pinned flask equipment actions');
+    if (viewport.width === 1280) {
+      await power.locator('li').first().scrollIntoViewIfNeeded();
+      await capture('legendary-flask-effects-1280');
+    }
   }
   await selectItem('last-hearth');
   const firstPortrait = await page.locator('.ed-item-detail-mark img').getAttribute('src');

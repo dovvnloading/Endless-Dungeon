@@ -39,12 +39,13 @@ archive.discovery = { currentRegionId: '', visitedRegionIds: [], cacheIds: [], m
 const archiveSave = JSON.stringify(archive);
 assert.equal(new GameEngine(43).loadSave(archiveSave), true, 'title history fixture must pass the complete checkpoint validator');
 const flaskSave = structuredClone(saved);
-for (const potion of LEGENDARY_POTIONS.filter(p => ['last-hearth', 'bellkeepers-blood', 'starless-comet', 'dawn-unbound'].includes(p.id))) {
+flaskSave.player.inventory = flaskSave.player.inventory.filter(item => item.id === flaskSave.player.equipment.weapon);
+for (const potion of LEGENDARY_POTIONS) {
   flaskSave.player.inventory.push(makeLegendaryPotion(potion, 2, `ui-review-${potion.id}`));
 }
 const flaskCheckpoint = JSON.stringify(flaskSave);
 assert.ok(new GameEngine(44).loadSave(flaskCheckpoint));
-console.log(JSON.stringify({ flaskCheckpoint, save, chapterTitle: CHAPTERS[0]!.title,
+console.log(JSON.stringify({ flaskCheckpoint, flasks: LEGENDARY_POTIONS.map(potion => ({ id: potion.id, name: potion.name, chapter: potion.chapter, role: potion.role })), save, chapterTitle: CHAPTERS[0]!.title,
   memories: MEMORIES.filter(memory => saved.discovery.memoryIds.includes(memory.id)).map(memory => ({ id: memory.id, title: memory.title })),
   archive: { save: archiveSave, chapter: 2, revelation: CHAPTERS[2]!.revelation, memories: MEMORIES.filter(memory => archive.discovery.memoryIds.includes(memory.id)).map(memory => ({ id: memory.id, title: memory.title })) },
 }));

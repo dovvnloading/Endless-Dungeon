@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Random } from '../src/core/math';
+import { hasLineOfSight, isWalkable } from '../src/core/navigation';
 import { GameEngine } from '../src/game/engine';
 import { LEGENDARY_POTIONS, availablePotionPool, equippedPotion, makeLegendaryPotion, potionBlockedReason, rollLegendaryPotion } from '../src/game/legendary-potions';
 import { decodeSave } from '../src/game/save';
@@ -185,13 +186,54 @@ test('a real elite kill retains the ordinary drop; bonus flasks stay unique and 
     for (let frame = 0; frame < 30; frame++) game.tick(1 / 60, { ...EMPTY_INPUT, attack: true, aimX: 0, aimZ: 23 });
   }
   const drops = game.state.loot.filter(d => d.item);
-  const flaskDrops = drops.filter(d => LEGENDARY_POTIONS.some(potion => potion.id === d.item?.power));
+  const rewards = [...p.inventory, ...drops.map(drop => drop.item!)];
+  const flaskRewards = rewards.filter(item => LEGENDARY_POTIONS.some(potion => potion.id === item.power));
+  assert.equal(game.state.stats.kills, 32);
   assert.ok(drops.some(d => d.item?.assetId), 'authored equipment remains in ordinary loot');
-  assert.equal(flaskDrops.length, 4);
-  assert.equal(new Set(flaskDrops.map(d => d.item?.power)).size, 4);
-  const drop = flaskDrops[0]!;
-  game.state.enemies = []; p.x = drop.x; p.z = drop.z;
-  game.tick(1 / 60, { ...EMPTY_INPUT });
-  assert.ok(p.inventory.some(item => item.id === drop.item?.id));
-  assert.notEqual(p.equipment.relic?.id, drop.item?.id);
+  assert.equal(flaskRewards.length, 4, 'count both grounded and immediately collected bonus vessels');
+  assert.equal(new Set(flaskRewards.map(item => item.power)).size, 4);
+  assert.ok(p.inventory.some(item => LEGENDARY_POTIONS.some(potion => potion.id === item.power)), 'normal pickup collects real flask loot');
+  assert.equal(equippedPotion(p), undefined, 'picking up a legendary flask must not silently change F');
+  assert.ok(decodeSave(game.serialize()), 'bonus items preserve the ordinary save cap and identity namespace');
+});
+
+test('a pillar blocks a full-life rupture even when the enemy is within the advertised radius', () => {
+  const game = new GameEngine(123); game.startNew();
+  const potion = equip(game, 'vespers-last-light');
+  const pillar = game.state.world.obstacles.find(o => o.z === 25 && o.x > 0)!;
+  const p = game.state.player; p.x = pillar.x - pillar.radius - 0.52; p.z = pillar.z;
+  p.hp = p.maxHp; p.critChance = 0;
+  const enemy: Enemy = { ...game.state.enemies[0]!, x: pillar.x + pillar.radius + 0.5, z: pillar.z, hp: 1000, maxHp: 1000, cooldown: 100 };
+  game.state.enemies = [enemy];
+  assert.ok(isWalkable(game.state.world, p.x, p.z, p.radius));
+  assert.ok(isWalkable(game.state.world, enemy.x, enemy.z, enemy.radius));
+  assert.ok(Math.abs(enemy.x - p.x) < potion.radius);
+  assert.equal(hasLineOfSight(game.state.world, p, enemy, 0.1), false);
+  assert.ok(potionBlockedReason(game.state));
+  game.tick(1 / 60, { ...EMPTY_INPUT, potion: true });
+  assert.equal(p.potions, 4);
+  assert.equal(enemy.hp, 1000);
+  p.hp *= 0.5;
+  game.tick(1 / 60, { ...EMPTY_INPUT, potion: true });
+  assert.equal(p.potions, 3, 'healing remains useful even with a blocked burst');
+  assert.equal(enemy.hp, 1000, 'burst never damages through the pillar');
+});
+
+test('catalog values remain bounded and roles preserve meaningful costs', () => {
+  const art = new Set<string>();
+  for (const potion of LEGENDARY_POTIONS) {
+    assert.ok(potion.heal > 0 && potion.heal + potion.criticalBonus <= 1.000001);
+    assert.ok(potion.ember >= 0 && potion.ember <= 1);
+    assert.ok(potion.guard >= 0 && potion.guard <= 1.5);
+    assert.ok(potion.recharge <= 4.5);
+    assert.ok(potion.burst <= 2.2 && potion.radius <= 4);
+    assert.equal(potion.burst > 0, potion.radius > 0);
+    assert.equal(potion.reset.length > 0, potion.recharge > 0);
+    assert.ok(!art.has(potion.shape + ':' + potion.trim), 'every physical profile/fitting pair is exclusive');
+    art.add(potion.shape + ':' + potion.trim);
+    if (potion.role === 'renewal') assert.ok(potion.criticalBonus > 0);
+    if (potion.role === 'rupture') assert.ok(potion.burst > 0 && potion.heal <= 0.45);
+    if (potion.role === 'ward') assert.ok(potion.guard > 0);
+    if (potion.role === 'tempo') assert.ok(potion.recharge > 0);
+  }
 });
